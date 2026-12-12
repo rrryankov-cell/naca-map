@@ -141,7 +141,9 @@ js = open(os.path.join(SITE, "app.js"), encoding="utf-8").read()
 hosts = sorted(set(__import__("re").findall(r"https://([a-z0-9.\-]+)/", js)))
 check("the app talks only to the street map, address suggestions, the Census geocoder and the visit counter", set(hosts) <= {"tiles.openfreemap.org",
       "tile.openstreetmap.org", "geocoding.geo.census.gov", "photon.komoot.io", "www.naca.com", "geomap.ffiec.gov", "www.openstreetmap.org",
-      "nacamap.goatcounter.com"}, f"hosts in app.js: {hosts}")
+      "nacamap.goatcounter.com", "www.zillow.com", "www.google.com"}, f"hosts in app.js: {hosts}")
+check("the page never calls RentCast or holds its key (listings come from data/listings.json)",
+      "rentcast.io" not in js.lower() and "x-api-key" not in js.lower())
 low = js.lower()
 check("no cookies, no third-party analytics script; storage only for the owner's opt-out switch",
       "document.cookie" not in low and not any(k in low for k in ("gtag", "google-analytics", "googletagmanager", "gc.zgo.at"))

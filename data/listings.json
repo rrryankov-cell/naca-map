@@ -1,0 +1,1 @@
+{"v":1,"updated":null,"source":"RentCast","area":{"label":"within 12 miles of Clayton City Hall","center":[-121.93665,37.94255],"radius_mi":12},"fields":["lon","lat","price","beds","baths","sqft","lot","year","type","hoa","listed","dom","kind","address","office","tract","band","pct"],"rows":[]}

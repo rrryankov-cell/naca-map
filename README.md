@@ -56,6 +56,22 @@ Search text, addresses, coordinates, tract numbers and the page's `?q=` link are
 hidden until "Allow adding visitor counts on your website" is on in GoatCounter's settings. To stop counting your own
 visits in a browser, open the site once with `#toggle-goatcounter` at the end of the address; open it again to undo.
 
+## Homes for sale
+
+Around Concord and Clayton the map shows homes for sale: house icons appear from zoom 12, prices from zoom 14.
+The first tap on a house shows its summary, and a second tap opens it on Zillow (the card also links to Zillow and
+to a Redfin search). Tract cards list the homes for sale in that tract.
+
+- Data: `data/listings.json`, written by `tools/20_fetch_listings.py` from RentCast's sale-listings API (active
+  single-family, condo, townhouse, 2-4 unit and manufactured listings within 12 miles of Clayton City Hall). Each
+  home is matched to its census tract with the site's own tract polygons. Agent phone numbers and emails are dropped.
+- Schedule: `.github/workflows/listings.yml` runs every day. The script spreads fetches over the month to stay under
+  `LISTINGS_MONTHLY_CAP` (45 by default; RentCast's free plan includes 50 requests). One fetch is one request per
+  500 listings. `data/listings-usage.json` records this month's count. To fetch now, run the workflow by hand
+  (Actions > Update homes for sale > Run workflow); the cap still applies.
+- Key: the repository secret `RENTCAST_API_KEY`. It is used only inside the workflow and never committed or printed.
+- To change the area, edit `CENTER`, `CENTER_LABEL` and `RADIUS_MI` at the top of `tools/20_fetch_listings.py`.
+
 ## Data sources
 
 - Income: FFIEC 2026 census file, field *Tract to MSA Income %* (published by the CFPB in `cfpb/hmda-platform`).
@@ -64,6 +80,7 @@ visits in a browser, open the site once with `#toggle-goatcounter` at the end of
 - Cities and communities: Census Bureau 2025 TIGER/Line places.
 - Street map: © OpenStreetMap contributors (ODbL), via OpenFreeMap / OpenMapTiles.
 - Address suggestions: Photon by Komoot, from © OpenStreetMap contributors.
+- Homes for sale: RentCast sale listings.
 
 Coverage: every California county except San Luis Obispo, Kern, San Bernardino, Santa Barbara, Ventura,
 Los Angeles, Orange, Riverside, San Diego and Imperial.
