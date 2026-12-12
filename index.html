@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NACA Tract Map – Northern California</title>
+<meta name="description" content="Free map of NACA Priority Areas and Eligible Areas in Northern and Central California. Search a ZIP code, city or street address to see each census tract's FFIEC 2026 income percentage.">
+<meta name="theme-color" content="#ffffff">
+<meta property="og:type" content="website">
+<meta property="og:title" content="NACA Tract Map – Northern California">
+<meta property="og:description" content="Search a ZIP code, city or address to see NACA Priority Areas (80% or below) and Eligible Areas (80–100%) on a street map. FFIEC 2026 data, 48 counties.">
+<meta property="og:image" content="https://rrryankov-cell.github.io/naca-map/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="map" role="region" aria-label="Map of census tracts colored by NACA area"></div>
+
+<div id="side">
+  <header id="top" class="panel">
+    <form id="search" role="search" autocomplete="off">
+      <input id="q" type="search" inputmode="search" enterkeyhint="search" spellcheck="false"
+             placeholder="ZIP code, city, or street address" aria-label="ZIP code, city, or street address">
+      <button id="go" type="submit" aria-label="Search">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+      </button>
+    </form>
+    <div class="brand"><b>NACA Tract Map</b><span>Northern California</span><span class="sp"></span><button id="about-btn" class="linkbtn" type="button">About</button></div>
+  </header>
+  <section id="panel" class="panel" hidden aria-live="polite">
+    <button id="panel-x" class="x" type="button" aria-label="Close and clear the search">&times;</button>
+    <div id="panel-body"></div>
+  </section>
+</div>
+
+<aside id="legend" class="panel" aria-label="Legend">
+  <button id="lg-head" type="button" aria-expanded="true"><span>Tract income vs. area median</span><i class="chev" aria-hidden="true"></i></button>
+  <div id="lg-body"></div>
+  <div id="lg-foot">Tap a color to hide or show it. Tap the map for tract details.<span class="wm">Created by Ilya Yankov</span></div>
+</aside>
+
+<dialog id="about" aria-labelledby="about-h">
+  <form method="dialog" class="about-x"><button class="x" aria-label="Close">&times;</button></form>
+  <div class="about-body">
+    <h2 id="about-h">About this map</h2>
+    <p>This free map shows every census tract in 48 counties of Northern and Central California, colored by how NACA treats the area. Search a ZIP code, a city or a street address, or tap any tract.</p>
+
+    <h3>What the colors mean</h3>
+    <ul class="about-bands">
+      <li><span class="sw" style="--c:#16a34a"></span><span><b>Priority Area</b>: tract income at or below 80% of the area median. Every NACA member gets the Priority Rate here, whatever the household income.</span></li>
+      <li><span class="sw" style="--c:#2b7de9"></span><span><b>Eligible Area</b>: above 80% through 100%. Members whose household income is at or below the area median get the Priority Rate; higher-income members can buy here at NACA's standard rate.</span></li>
+      <li><span class="sw" style="--c:#9aa0a6"></span><span><b>Above 100%</b>: only members with household income at or below the area median can use NACA here.</span></li>
+      <li><span class="sw" style="--c:#f5871f"></span><span><b>No income data</b>: the FFIEC publishes no income figure for the tract (often a park, airport, campus or prison).</span></li>
+    </ul>
+    <p class="small">The percentage is the FFIEC's <i>Tract Median Family Income %</i>: the tract's median family income as a percentage of the median for its metro area. The rules above follow NACA's Qualification Workbook (version 26.6) and <a href="https://www.naca.com/area-eligibility/" target="_blank" rel="noopener">naca.com/area-eligibility</a>. NACA also compares your household income with the area median; your NACA counselor confirms both.</p>
+
+    <h3>Important</h3>
+    <p>This is an unofficial tool, not affiliated with NACA or the FFIEC. Before signing a purchase contract, confirm the property's census tract in the <a href="https://geomap.ffiec.gov/ffiecgeomap/" target="_blank" rel="noopener">FFIEC geocoder</a> and with your NACA counselor.</p>
+
+    <h3>Data</h3>
+    <ul class="small">
+      <li>Income: FFIEC 2026 census file (Tract Median Family Income %).</li>
+      <li>Tract boundaries: U.S. Census Bureau 2025 TIGER/Line, trimmed at shorelines.</li>
+      <li>ZIP areas: Census Bureau 2020 ZIP Code Tabulation Areas, which approximate postal ZIP codes.</li>
+      <li>Street map: © OpenStreetMap contributors, served by OpenFreeMap (OpenMapTiles).</li>
+      <li>Coverage: every California county except San Luis Obispo, Kern, San Bernardino and the counties south of them.</li>
+    </ul>
+
+    <h3>Privacy</h3>
+    <p class="small">Addresses you type are sent to the U.S. Census Bureau's public geocoder to find their location. This site keeps nothing, sets no cookies and uses no tracking.</p>
+    <p class="wm">Created by Ilya Yankov</p>
+  </div>
+</dialog>
+
+<noscript><div class="noscript">This map needs JavaScript.</div></noscript>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

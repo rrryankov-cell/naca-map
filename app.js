@@ -1,0 +1,748 @@
+/* NACA Tract Map – Northern California.
+   A static site: no server code, no accounts, no tracking.
+   Data: FFIEC 2026 census file; U.S. Census Bureau 2025 TIGER/Line tracts and 2020 ZCTAs.
+   Street map: OpenFreeMap (OpenStreetMap data). Address lookup: U.S. Census Bureau geocoder. */
+(function () {
+  'use strict';
+
+  var CFG = {
+    styleUrl: 'https://tiles.openfreemap.org/styles/positron',
+    osmTiles: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    geocoder: 'https://geocoding.geo.census.gov/geocoder/geographies/onelineaddress',
+    coverage: [[-124.45, 35.75], [-117.75, 42.05]],
+    maxBounds: [[-129.5, 32.5], [-112.5, 44.5]],
+    detailZoom: 8.4,
+    labelZoom: 11.2,
+    nacaUrl: 'https://www.naca.com/area-eligibility/',
+    ffiecUrl: 'https://geomap.ffiec.gov/ffiecgeomap/'
+  };
+  var BASE = location.origin + location.pathname.replace(/[^/]*$/, '');
+
+  var BANDS = {
+    1: { label: 'Priority Area', short: '80% or below', color: '#16a34a', ink: '#0b5a2a',
+      meaning: 'Every NACA member gets the Priority Rate here, whatever the household income.' },
+    2: { label: 'Eligible Area', short: 'above 80% to 100%', color: '#2b7de9', ink: '#123f8a',
+      meaning: 'Members whose household income is at or below the area median get the Priority Rate here. Higher-income members can buy here at NACA’s standard rate.' },
+    3: { label: 'Above 100%', short: 'above 100%', color: '#9aa0a6', ink: '#474b50',
+      meaning: 'Only members whose household income is at or below the area median can use NACA here (at the Priority Rate).' },
+    0: { label: 'No income data', short: 'no FFIEC figure', color: '#f5871f', ink: '#8a4700',
+      meaning: 'The FFIEC publishes no income figure for this tract (often a park, airport, campus or prison). Ask your NACA counselor.' }
+  };
+  var ORDER = [1, 2, 3, 0];
+  var COLOR = ['match', ['get', 'b'], 1, BANDS[1].color, 2, BANDS[2].color, 3, BANDS[3].color, BANDS[0].color];
+  var INK = ['match', ['get', 'b'], 1, BANDS[1].ink, 2, BANDS[2].ink, 3, BANDS[3].ink, BANDS[0].ink];
+
+  var map = null, META = null, ZIPS = null, PLACES = null;
+  var fallback = false, FONT = ['Noto Sans Bold'];
+  var overviewById = new Map(), tractById = new Map();
+  var loaded = new Set(), pending = new Map(), zipOutlines = {};
+  var detailFC = { type: 'FeatureCollection', features: [] };
+  var labelFC = { type: 'FeatureCollection', features: [] };
+  var overviewFC = { type: 'FeatureCollection', features: [] };
+  var visible = { 1: true, 2: true, 3: true, 0: true };
+  var selectedId = null, pinMarker = null, pinLL = null, radiusMi = 0, mainView = null;
+  var resolveReady, ready = new Promise(function (r) { resolveReady = r; });
+
+  /* ------------------------------------------------------------ helpers */
+  function $(id) { return document.getElementById(id); }
+  function h(tag, attrs) {
+    var e = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (v == null || v === false) return;
+      if (k === 'class') e.className = v;
+      else if (k === 'text') e.textContent = v;
+      else if (k === 'svg') e.innerHTML = v;            /* static icon markup only */
+      else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v === true ? '' : v);
+    });
+    for (var i = 2; i < arguments.length; i++) add(e, arguments[i]);
+    return e;
+  }
+  function add(e, kid) {
+    if (kid == null || kid === false) return;
+    if (Array.isArray(kid)) { kid.forEach(function (k) { add(e, k); }); return; }
+    e.appendChild(typeof kid === 'string' ? document.createTextNode(kid) : kid);
+  }
+  function fmtPct(p) { return p == null ? 'no data' : p.toFixed(2) + '%'; }
+  function fmtShare(s) { return s >= 0.995 ? 'all' : (s < 0.01 ? '<1%' : Math.round(s * 100) + '%'); }
+  function tractName(id) {
+    var t = id.slice(5), a = parseInt(t.slice(0, 4), 10), b = t.slice(4);
+    return b === '00' ? String(a) : a + '.' + b;
+  }
+  function money(n) { return '$' + Number(n).toLocaleString('en-US'); }
+  function fetchJSON(url) {
+    return fetch(url).then(function (r) { if (!r.ok) throw new Error(url + ' ' + r.status); return r.json(); });
+  }
+  function decodeLine(s) {
+    var i = 0, x = 0, y = 0, out = [], b, sh, r;
+    while (i < s.length) {
+      sh = 0; r = 0;
+      do { b = s.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32);
+      x += (r & 1) ? ~(r >> 1) : (r >> 1);
+      sh = 0; r = 0;
+      do { b = s.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32);
+      y += (r & 1) ? ~(r >> 1) : (r >> 1);
+      out.push([x / 1e5, y / 1e5]);
+    }
+    return out;
+  }
+  function decode(s) {
+    var out = decodeLine(s), a = out[0], z = out[out.length - 1];
+    if (a && (a[0] !== z[0] || a[1] !== z[1])) out.push([a[0], a[1]]);
+    return out;
+  }
+  function geomOf(polys) {
+    var p = polys.map(function (rings) { return rings.map(decode); });
+    return p.length === 1 ? { type: 'Polygon', coordinates: p[0] } : { type: 'MultiPolygon', coordinates: p };
+  }
+  function polysOf(geom) { return geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates; }
+  function bboxOf(geom) {
+    var w = 180, s = 90, e = -180, n = -90;
+    polysOf(geom).forEach(function (p) { p[0].forEach(function (c) {
+      if (c[0] < w) w = c[0]; if (c[0] > e) e = c[0]; if (c[1] < s) s = c[1]; if (c[1] > n) n = c[1];
+    }); });
+    return [w, s, e, n];
+  }
+  function areaOf(geom) {
+    var a = 0;
+    polysOf(geom).forEach(function (p) {
+      var r = p[0];
+      for (var i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]);
+    });
+    return Math.abs(a / 2);
+  }
+  function inRing(x, y, r) {
+    var inside = false;
+    for (var i = 0, j = r.length - 1; i < r.length; j = i++) {
+      var xi = r[i][0], yi = r[i][1], xj = r[j][0], yj = r[j][1];
+      if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+  function contains(geom, lon, lat) {
+    return polysOf(geom).some(function (p) {
+      if (!inRing(lon, lat, p[0])) return false;
+      for (var k = 1; k < p.length; k++) if (inRing(lon, lat, p[k])) return false;
+      return true;
+    });
+  }
+  function setUrlQuery(q) {
+    try { history.replaceState(null, '', location.pathname + (q ? '?q=' + encodeURIComponent(q) : '')); } catch (e) { /* ignore */ }
+  }
+  function linkFor(q) { return BASE + '?q=' + encodeURIComponent(q); }
+  function copyText(text, btn) {
+    var done = function () { var t = btn.textContent; btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = t; }, 1600); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { window.prompt('Copy this:', text); });
+    } else { window.prompt('Copy this:', text); }
+  }
+
+  /* ------------------------------------------------------------ panel */
+  function openPanel(node) {
+    var body = $('panel-body');
+    body.replaceChildren(node);
+    $('panel').hidden = false;
+    document.body.classList.add('has-panel');
+    $('panel').scrollTop = 0;
+  }
+  function closePanel() {
+    $('panel').hidden = true;
+    document.body.classList.remove('has-panel');
+    setSelected(null); clearPin(); clearRadius(); clearZip();
+    mainView = null; setUrlQuery('');
+  }
+  function busy(text) { openPanel(h('div', { class: 'busy' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), text)); }
+  function message(title, text, extra) {
+    openPanel(h('div', { class: 'msg' }, h('h3', { text: title }), h('p', { text: text }), extra || null));
+  }
+  function pads() {
+    var narrow = window.innerWidth < 700;
+    var top = $('top').getBoundingClientRect().bottom + 12;
+    if (narrow && !$('legend').classList.contains('closed')) top = Math.max(top, $('legend').getBoundingClientRect().bottom + 12);
+    var p = { top: top, bottom: 40, left: 40, right: 60 };
+    var panel = $('panel');
+    if (!panel.hidden) {
+      var r = panel.getBoundingClientRect();
+      if (narrow) p.bottom = Math.max(40, window.innerHeight - r.top + 12);
+      else p.left = r.right + 20;
+    }
+    if (!narrow && panel.hidden) p.left = 40;
+    var maxV = Math.max(0, window.innerHeight - 120), maxH = Math.max(0, window.innerWidth - 80);
+    if (p.top + p.bottom > maxV) { var k = maxV / (p.top + p.bottom); p.top *= k; p.bottom *= k; }
+    if (p.left + p.right > maxH) { var k2 = maxH / (p.left + p.right); p.left *= k2; p.right *= k2; }
+    return p;
+  }
+  function fitTo(b, maxZoom) {
+    map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: pads(), maxZoom: maxZoom || 14, duration: 700 });
+  }
+  function flyTo(ll, zoom) {
+    var p = pads();
+    map.easeTo({ center: ll, zoom: zoom, offset: [(p.left - p.right) / 2, (p.top - p.bottom) / 2], duration: 700 });
+  }
+  function ensureVisible(ll) {
+    var p = pads(), pt = map.project(ll);
+    if (pt.x < p.left || pt.x > window.innerWidth - p.right || pt.y < p.top || pt.y > window.innerHeight - p.bottom) {
+      flyTo(ll, map.getZoom());
+    }
+  }
+
+  /* ------------------------------------------------------------ data */
+  function buildOverview(rows) {
+    rows.forEach(function (r) {
+      overviewById.set(r[0], { p: r[1], b: r[2] });
+      if (r[3].length) overviewFC.features.push({ type: 'Feature', properties: { id: r[0], b: r[2], c: r[0].slice(2, 5) }, geometry: geomOf(r[3]) });
+    });
+  }
+  function ensureCounty(c) {
+    if (loaded.has(c)) return Promise.resolve();
+    if (pending.has(c)) return pending.get(c);
+    var pr = fetchJSON('data/county/' + c + '.json').then(function (rows) {
+      rows.forEach(function (r) {
+        var geom = geomOf(r[7]);
+        var t = { id: r[0], t: r[1], p: r[2], b: r[3], pl: r[4], m: r[5], c: c, lp: r[6], geom: geom, bbox: bboxOf(geom) };
+        tractById.set(t.id, t);
+        detailFC.features.push({ type: 'Feature', properties: { id: t.id, b: t.b }, geometry: geom });
+        labelFC.features.push({ type: 'Feature', properties: { id: t.id, b: t.b, t: t.t, pc: fmtPct(t.p), k: -areaOf(geom) },
+          geometry: { type: 'Point', coordinates: t.lp } });
+      });
+      loaded.add(c); pending.delete(c);
+      refreshSoon();
+    }, function (err) { pending.delete(c); throw err; });
+    pending.set(c, pr);
+    return pr;
+  }
+  var refreshQueued = false;
+  function refreshSoon() {
+    if (refreshQueued || !map) return;
+    refreshQueued = true;
+    requestAnimationFrame(function () {
+      refreshQueued = false;
+      if (!map.getSource('detail')) return;
+      map.getSource('detail').setData(detailFC);
+      map.getSource('labels').setData(labelFC);
+      applyFilters();
+    });
+  }
+  function countiesIn(w, s, e, n) {
+    return Object.keys(META.counties).filter(function (c) {
+      var b = META.counties[c].bbox;
+      return b && b[0] <= e && b[2] >= w && b[1] <= n && b[3] >= s;
+    });
+  }
+  function loadVisible() {
+    if (!map || !META || map.getZoom() < CFG.detailZoom) return;
+    var b = map.getBounds();
+    countiesIn(b.getWest(), b.getSouth(), b.getEast(), b.getNorth()).forEach(function (c) { ensureCounty(c).catch(function () {}); });
+  }
+  function loadZips() { return ZIPS ? Promise.resolve(ZIPS) : fetchJSON('data/zips.json').then(function (z) { ZIPS = z; return z; }); }
+  function loadPlaces() { return PLACES ? Promise.resolve(PLACES) : fetchJSON('data/places.json').then(function (p) { PLACES = p; return p; }); }
+
+  /* ------------------------------------------------------------ map */
+  function fallbackStyle() {
+    fallback = true; FONT = ['OpenSansBold'];
+    return {
+      version: 8, glyphs: BASE + 'fonts/{fontstack}/{range}.pbf',
+      sources: { osm: { type: 'raster', tiles: [CFG.osmTiles], tileSize: 256, maxzoom: 19,
+        attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' } },
+      layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#f2efe9' } }, { id: 'osm', type: 'raster', source: 'osm' }]
+    };
+  }
+  function loadStyle() {
+    var ctl = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 9000);
+    return fetch(CFG.styleUrl, ctl ? { signal: ctl.signal } : {}).then(function (r) {
+      clearTimeout(timer);
+      if (!r.ok) throw new Error('style ' + r.status);
+      return r.json();
+    }).catch(function () { clearTimeout(timer); return fallbackStyle(); });
+  }
+  function fillOpacity() {
+    var k = fallback ? 0.8 : 1;
+    var at = function (pri, std, nod) { return ['*', k, ['match', ['get', 'b'], 3, std, 0, nod, pri]]; };
+    return ['interpolate', ['linear'], ['zoom'], 6, at(0.62, 0.45, 0.62), 11, at(0.46, 0.34, 0.5), 15, at(0.34, 0.25, 0.4), 17, at(0.26, 0.2, 0.32)];
+  }
+  function addLayers() {
+    var layers = map.getStyle().layers;
+    var firstRoad = (layers.find(function (l) { return /^(tunnel|bridge|road|highway|aeroway|railway)/.test(l.id); }) || {}).id;
+    var firstSym = (layers.find(function (l) { return l.type === 'symbol'; }) || {}).id;
+    var empty = { type: 'FeatureCollection', features: [] };
+    map.addSource('over', { type: 'geojson', data: overviewFC, tolerance: 0.6 });
+    map.addSource('detail', { type: 'geojson', data: detailFC, tolerance: 0.3 });
+    map.addSource('labels', { type: 'geojson', data: labelFC });
+    map.addSource('borders', { type: 'geojson', data: empty });
+    map.addSource('clabels', { type: 'geojson', data: empty });
+    map.addSource('zip', { type: 'geojson', data: empty });
+    map.addSource('ring', { type: 'geojson', data: empty });
+
+    var sel = ['==', ['get', 'id'], ''];
+    map.addLayer({ id: 'over-fill', type: 'fill', source: 'over', paint: { 'fill-color': COLOR, 'fill-opacity': fillOpacity() } }, firstRoad);
+    map.addLayer({ id: 'tract-fill', type: 'fill', source: 'detail', paint: { 'fill-color': COLOR, 'fill-opacity': fillOpacity() } }, firstRoad);
+    map.addLayer({ id: 'sel-fill', type: 'fill', source: 'detail', filter: sel, paint: { 'fill-color': COLOR, 'fill-opacity': 0.28 } }, firstRoad);
+    map.addLayer({ id: 'over-line', type: 'line', source: 'over', paint: {
+      'line-color': '#2f3b46', 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.15, 8, 0.4, 10, 0.7],
+      'line-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.35, 9, 0.6] } }, firstSym);
+    map.addLayer({ id: 'tract-line', type: 'line', source: 'detail', layout: { 'line-join': 'round' }, paint: {
+      'line-color': '#2f3b46', 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.3, 10, 0.7, 13, 1.3, 16, 2.2],
+      'line-opacity': ['interpolate', ['linear'], ['zoom'], 7, 0.45, 11, 0.65, 14, 0.8] } }, firstSym);
+    map.addLayer({ id: 'county-line', type: 'line', source: 'borders', layout: { 'line-join': 'round' }, paint: {
+      'line-color': '#4b5563', 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.7, 10, 1.4, 14, 2.2],
+      'line-dasharray': [4, 2.5], 'line-opacity': 0.75 } }, firstSym);
+    map.addLayer({ id: 'zip-halo', type: 'line', source: 'zip', paint: { 'line-color': '#ffffff', 'line-width': 5.5, 'line-opacity': 0.85 } }, firstSym);
+    map.addLayer({ id: 'zip-line', type: 'line', source: 'zip', paint: { 'line-color': '#7c3aed', 'line-width': 2.6, 'line-dasharray': [2.2, 1.4] } }, firstSym);
+    map.addLayer({ id: 'ring-halo', type: 'line', source: 'ring', paint: { 'line-color': '#ffffff', 'line-width': 5, 'line-opacity': 0.85 } }, firstSym);
+    map.addLayer({ id: 'ring-line', type: 'line', source: 'ring', paint: { 'line-color': '#111827', 'line-width': 2.2, 'line-dasharray': [3, 2.2] } }, firstSym);
+    map.addLayer({ id: 'sel-line', type: 'line', source: 'detail', filter: sel, layout: { 'line-join': 'round' },
+      paint: { 'line-color': '#111827', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2.2, 14, 4] } }, firstSym);
+    map.addLayer({ id: 'county-label', type: 'symbol', source: 'clabels', minzoom: 6.2, maxzoom: 10.5, layout: {
+      'text-field': ['upcase', ['get', 'n']], 'text-font': FONT, 'text-size': ['interpolate', ['linear'], ['zoom'], 6.2, 9.5, 10, 12.5],
+      'text-letter-spacing': 0.12, 'text-max-width': 8, 'text-padding': 6 },
+      paint: { 'text-color': '#4b5563', 'text-halo-color': 'rgba(255,255,255,0.92)', 'text-halo-width': 1.6 } });
+    map.addLayer({ id: 'ring-label', type: 'symbol', source: 'ring', layout: {
+      'symbol-placement': 'line', 'symbol-spacing': 420, 'text-field': ['get', 'label'], 'text-font': FONT, 'text-size': 11,
+      'text-letter-spacing': 0.12, 'text-offset': [0, -0.9], 'text-keep-upright': true },
+      paint: { 'text-color': '#111827', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.6 } });
+    map.addLayer({ id: 'tract-label', type: 'symbol', source: 'labels', minzoom: CFG.labelZoom, layout: {
+      'text-field': ['format', ['get', 't'], {}, '\n', {}, ['get', 'pc'], { 'font-scale': 0.92 }],
+      'text-font': FONT, 'text-size': ['interpolate', ['linear'], ['zoom'], CFG.labelZoom, 10.5, 14, 13, 17, 16],
+      'text-line-height': 1.12, 'text-padding': 3, 'symbol-sort-key': ['get', 'k'] },
+      paint: { 'text-color': INK, 'text-halo-color': 'rgba(255,255,255,0.96)', 'text-halo-width': 1.8 } });
+    applyFilters();
+  }
+  function setF(id, f) { if (map.getLayer(id)) map.setFilter(id, f); }
+  function applyFilters() {
+    if (!map || !map.getLayer('over-fill')) return;
+    var vis = ORDER.filter(function (b) { return visible[b]; });
+    var band = ['in', ['get', 'b'], ['literal', vis]];
+    var over = ['all', band, ['!', ['in', ['get', 'c'], ['literal', Array.from(loaded)]]]];
+    setF('over-fill', over); setF('over-line', over);
+    setF('tract-fill', band); setF('tract-line', band); setF('tract-label', band);
+  }
+  function setSelected(id) {
+    selectedId = id;
+    if (!map) return;
+    var f = ['==', ['get', 'id'], id || ''];
+    setF('sel-line', f); setF('sel-fill', f);
+  }
+  function loadBorders() {
+    fetchJSON('data/borders.json').then(function (d) {
+      map.getSource('borders').setData({ type: 'FeatureCollection', features: d.lines.map(function (s) {
+        return { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: decodeLine(s) } };
+      }) });
+      map.getSource('clabels').setData({ type: 'FeatureCollection', features: d.labels.map(function (l) {
+        return { type: 'Feature', properties: { n: l[1] + ' County' }, geometry: { type: 'Point', coordinates: [l[2], l[3]] } };
+      }) });
+    }).catch(function () { /* borders are decoration only */ });
+  }
+
+  /* ------------------------------------------------------------ pin, ZIP outline, radius */
+  var PIN_SVG = '<svg class="pin" viewBox="0 0 34 44" aria-hidden="true"><path d="M17 1.5C8.4 1.5 1.5 8.3 1.5 16.8 1.5 28.4 17 42.5 17 42.5S32.5 28.4 32.5 16.8C32.5 8.3 25.6 1.5 17 1.5Z" fill="#dc2626" stroke="#7f1d1d" stroke-width="2"/><circle cx="17" cy="16.5" r="5.6" fill="#fff"/></svg>';
+  function placePin(ll) {
+    clearPin();
+    var el = h('div', { svg: PIN_SVG, 'aria-label': 'Searched location' });
+    pinMarker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(ll).addTo(map);
+    pinLL = ll;
+  }
+  function clearPin() { if (pinMarker) pinMarker.remove(); pinMarker = null; pinLL = null; }
+  function clearZip() { if (map && map.getSource('zip')) map.getSource('zip').setData({ type: 'FeatureCollection', features: [] }); }
+  function drawZip(z) {
+    var pre = z.slice(0, 3);
+    var p = zipOutlines[pre] ? Promise.resolve(zipOutlines[pre]) : fetchJSON('data/zip/' + pre + '.json').then(function (d) { zipOutlines[pre] = d; return d; });
+    return p.then(function (d) {
+      if (!d[z]) return;
+      map.getSource('zip').setData({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: geomOf(d[z]) }] });
+    }).catch(function () {});
+  }
+  function ringCoords(c, mi) {
+    var R = 6371008.8, d = mi * 1609.344 / R, lon0 = c[0] * Math.PI / 180, lat0 = c[1] * Math.PI / 180, out = [];
+    for (var i = 0; i <= 192; i++) {
+      var br = i / 192 * 2 * Math.PI;
+      var lat = Math.asin(Math.sin(lat0) * Math.cos(d) + Math.cos(lat0) * Math.sin(d) * Math.cos(br));
+      var lon = lon0 + Math.atan2(Math.sin(br) * Math.sin(d) * Math.cos(lat0), Math.cos(d) - Math.sin(lat0) * Math.sin(lat));
+      out.push([lon * 180 / Math.PI, lat * 180 / Math.PI]);
+    }
+    return out;
+  }
+  function clearRadius() {
+    radiusMi = 0;
+    if (map && map.getSource('ring')) map.getSource('ring').setData({ type: 'FeatureCollection', features: [] });
+  }
+  function touchesCircle(t, c, rm) {
+    var kx = 111320 * Math.cos(c[1] * Math.PI / 180), ky = 110574;
+    var b = t.bbox, dx = rm / kx, dy = rm / ky;
+    if (b[0] > c[0] + dx || b[2] < c[0] - dx || b[1] > c[1] + dy || b[3] < c[1] - dy) return false;
+    if (contains(t.geom, c[0], c[1])) return true;
+    var r2 = rm * rm;
+    return polysOf(t.geom).some(function (p) {
+      return p.some(function (ring) {
+        for (var i = 1; i < ring.length; i++) {
+          var x1 = (ring[i - 1][0] - c[0]) * kx, y1 = (ring[i - 1][1] - c[1]) * ky, x2 = (ring[i][0] - c[0]) * kx, y2 = (ring[i][1] - c[1]) * ky;
+          var ex = x2 - x1, ey = y2 - y1, l2 = ex * ex + ey * ey, u = l2 ? -(x1 * ex + y1 * ey) / l2 : 0;
+          u = u < 0 ? 0 : (u > 1 ? 1 : u);
+          var px = x1 + u * ex, py = y1 + u * ey;
+          if (px * px + py * py <= r2) return true;
+        }
+        return false;
+      });
+    });
+  }
+  function setRadius(mi, out) {
+    radiusMi = mi;
+    if (!mi || !pinLL) { clearRadius(); out.textContent = ''; return; }
+    var ring = ringCoords(pinLL, mi), w = 180, s = 90, e = -180, n = -90;
+    ring.forEach(function (p) { w = Math.min(w, p[0]); e = Math.max(e, p[0]); s = Math.min(s, p[1]); n = Math.max(n, p[1]); });
+    map.getSource('ring').setData({ type: 'FeatureCollection', features: [{ type: 'Feature',
+      properties: { label: mi + (mi === 1 ? ' MILE' : ' MILES') }, geometry: { type: 'LineString', coordinates: ring } }] });
+    fitTo([w, s, e, n], 15);
+    out.textContent = 'Counting tracts…';
+    var center = pinLL, want = mi;
+    Promise.all(countiesIn(w, s, e, n).map(ensureCounty)).then(function () {
+      if (radiusMi !== want || pinLL !== center) return;
+      var cnt = { 1: 0, 2: 0, 3: 0, 0: 0 }, total = 0, rm = mi * 1609.344;
+      tractById.forEach(function (t) { if (touchesCircle(t, center, rm)) { cnt[t.b]++; total++; } });
+      out.replaceChildren();
+      add(out, [h('b', { text: total + ' tracts touch the ' + mi + '-mile radius' }), h('br'),
+        ORDER.filter(function (b) { return cnt[b]; }).map(function (b, i) {
+          return [i ? ' · ' : '', h('span', { class: 'dot', style: 'background:' + BANDS[b].color }), cnt[b] + ' ' + BANDS[b].label];
+        })]);
+      if (out.scrollIntoView) out.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }).catch(function () { out.textContent = 'Could not load the tracts for this radius.'; });
+  }
+
+  /* ------------------------------------------------------------ views */
+  function chip(b) {
+    return h('span', { class: 'chip', style: 'background:' + BANDS[b].ink }, h('i'), BANDS[b].label);
+  }
+  function tractCard(t, o) {
+    o = o || {};
+    var B = BANDS[t.b], msa = META.msas[t.m] || null, county = META.counties[t.c].name + ' County';
+    var gidCopy = h('button', { class: 'copy', type: 'button', text: 'Copy' });
+    gidCopy.addEventListener('click', function () { copyText(t.id, gidCopy); });
+    var shareBtn = h('button', { type: 'button', text: 'Copy link' });
+    shareBtn.addEventListener('click', function () { copyText(linkFor(o.query || t.id), shareBtn); });
+    var node = h('div', null,
+      o.back ? h('button', { class: 'back', type: 'button', onclick: o.back.fn }, '← ' + o.back.label) : null,
+      o.address ? h('div', { class: 'addr' },
+        h('span', { svg: '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2C7.6 2 4 5.5 4 9.9 4 15.8 12 22 12 22s8-6.2 8-12.1C20 5.5 16.4 2 12 2Z" fill="#dc2626"/><circle cx="12" cy="9.8" r="3" fill="#fff"/></svg>' }),
+        h('div', null, o.address, h('small', { text: o.addressNote || 'Located by the U.S. Census Bureau geocoder' }))) : (o.eyebrow ? h('div', { class: 'eyebrow', text: o.eyebrow }) : null),
+      chip(t.b),
+      h('h2', { class: 'tt', text: 'Census tract ' + t.t }),
+      h('div', { class: 'where', text: t.pl + ' · ' + county }),
+      h('div', { class: 'pct' }, h('b', { style: 'color:' + B.ink, text: t.p == null ? 'No data' : fmtPct(t.p) }),
+        h('span', { text: t.p == null ? 'FFIEC tract income figure' : 'tract income vs. area median' })),
+      h('p', { class: 'meaning', text: B.meaning }),
+      h('dl', { class: 'facts' },
+        h('dt', { text: 'Metro area' }), h('dd', { text: msa ? msa.name : '—' }),
+        msa && msa.mfi ? [h('dt', { text: 'Area median' }), h('dd', { text: money(msa.mfi) + ' family income (FFIEC 2026 estimate)' })] : null,
+        h('dt', { text: 'GEOID' }), h('dd', null, t.id, gidCopy)),
+      o.radius ? radiusBlock() : null,
+      h('div', { class: 'actions' }, shareBtn,
+        h('a', { href: CFG.ffiecUrl, target: '_blank', rel: 'noopener', text: 'FFIEC geocoder ↗' }),
+        h('a', { href: CFG.nacaUrl, target: '_blank', rel: 'noopener', text: 'NACA area rules ↗' })),
+      h('p', { class: 'note', text: 'Unofficial. Confirm the tract in the FFIEC geocoder and with your NACA counselor before signing a purchase contract.' }));
+    return node;
+  }
+  function radiusBlock() {
+    var out = h('div', { class: 'rsum' });
+    var seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Radius around this address' });
+    [0, 1, 3, 6, 10].forEach(function (mi) {
+      var b = h('button', { type: 'button', 'aria-pressed': String(mi === radiusMi), text: mi ? mi + ' mi' : 'Off' });
+      b.addEventListener('click', function () {
+        Array.prototype.forEach.call(seg.children, function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+        setRadius(mi, out);
+      });
+      seg.appendChild(b);
+    });
+    return h('div', { class: 'radius' }, h('div', { class: 'lbl', text: 'Show a radius around this address' }), seg, out);
+  }
+
+  function showTract(id, o) {
+    o = o || {};
+    var c = id.slice(2, 5);
+    if (!META.counties[c]) { message('Outside coverage', 'Census tract ' + id + ' is not in this map’s 48 counties.'); return Promise.resolve(); }
+    return ensureCounty(c).then(function () {
+      var t = tractById.get(id);
+      if (!t) { message('No land area', 'Census tract ' + tractName(id) + ' is water only, so it is not drawn.'); return; }
+      setSelected(id);
+      var node = tractCard(t, o);
+      openPanel(node);
+      if (o.address) mainView = { label: 'Back to the address', show: function () { setSelected(id); openPanel(node); } };
+      if (o.point) flyTo(o.point, Math.max(map.getZoom(), 14.2));
+      else if (o.fit) fitTo(t.bbox, 14.5);
+      else if (o.click) ensureVisible(o.click);
+    });
+  }
+
+  function showList(o) {
+    var items = o.items.map(function (x) {
+      var v = overviewById.get(x[0]) || { p: null, b: 0 };
+      return { id: x[0], share: x[1], p: v.p, b: v.b };
+    }).filter(function (x) { return overviewById.has(x.id); });
+    var sum = { 1: 0, 2: 0, 3: 0, 0: 0 }, cnt = { 1: 0, 2: 0, 3: 0, 0: 0 }, tot = 0;
+    items.forEach(function (x) { sum[x.b] += x.share; cnt[x.b]++; tot += x.share; });
+    items.sort(function (a, b) { return ORDER.indexOf(a.b) - ORDER.indexOf(b.b) || b.share - a.share; });
+    var bar = h('div', { class: 'sumbar', role: 'img', 'aria-label': 'Share of the area in each category' },
+      ORDER.filter(function (b) { return sum[b] > 0; }).map(function (b) {
+        return h('span', { style: 'width:' + (100 * sum[b] / (tot || 1)).toFixed(2) + '%;background:' + BANDS[b].color });
+      }));
+    var leg = h('div', { class: 'sumleg' }, ORDER.filter(function (b) { return cnt[b]; }).map(function (b) {
+      return h('span', null, h('span', { class: 'dot', style: 'background:' + BANDS[b].color }),
+        BANDS[b].label + ': ' + Math.round(100 * sum[b] / (tot || 1)) + '% (' + cnt[b] + ')');
+    }));
+    var rows = h('div', { class: 'rows' });
+    var lastB = null;
+    items.forEach(function (x) {
+      if (x.b !== lastB) { rows.appendChild(h('div', { class: 'grp', text: BANDS[x.b].label + ' — ' + BANDS[x.b].short })); lastB = x.b; }
+      var r = h('button', { class: 'row', type: 'button' },
+        h('span', { class: 'sw', style: '--c:' + BANDS[x.b].color }),
+        h('span', { class: 'tn' }, 'Tract ' + tractName(x.id), h('small', { text: META.counties[x.id.slice(2, 5)] ? META.counties[x.id.slice(2, 5)].name + ' County' : '' })),
+        h('span', { class: 'pv', style: 'color:' + BANDS[x.b].ink, text: fmtPct(x.p) }),
+        h('span', { class: 'sh', text: fmtShare(x.share) + ' ' + o.unit }));
+      r.addEventListener('click', function () {
+        showTract(x.id, { fit: true, query: o.query, back: { label: 'Back to ' + o.title, fn: function () { render(false); } } });
+      });
+      rows.appendChild(r);
+    });
+    var shareBtn = h('button', { type: 'button', text: 'Copy link' });
+    shareBtn.addEventListener('click', function () { copyText(linkFor(o.query), shareBtn); });
+    var node = h('div', null,
+      h('div', { class: 'eyebrow', text: o.kind }),
+      h('div', { class: 'lh', text: o.title }),
+      h('div', { class: 'lsub', text: o.note }),
+      bar, leg, rows,
+      h('div', { class: 'actions' }, shareBtn),
+      h('p', { class: 'note', text: 'Percentages after each tract show how much of the ' + o.unitLong + ' it covers. Tap a tract for details.' }));
+    function render(refit) { setSelected(null); openPanel(node); if (refit && o.bbox) requestAnimationFrame(function () { fitTo(o.bbox, o.maxZoom || 13.5); }); }
+    mainView = { label: 'Back to ' + o.title, show: function () { render(false); } };
+    render(true);
+  }
+
+  /* ------------------------------------------------------------ search */
+  var JS_N = 0;
+  function geocode(address) {
+    return new Promise(function (resolve, reject) {
+      var cb = '__nacaGeo' + (++JS_N) + '_' + Date.now();
+      var s = document.createElement('script');
+      var finished = false;
+      function done(fn, v) {
+        if (finished) return; finished = true;
+        clearTimeout(timer); window[cb] = function () {}; s.remove(); fn(v);
+      }
+      var timer = setTimeout(function () { done(reject, new Error('timeout')); }, 15000);
+      window[cb] = function (data) { done(resolve, data); };
+      s.onerror = function () { done(reject, new Error('network')); };
+      s.src = CFG.geocoder + '?address=' + encodeURIComponent(address) + '&benchmark=Public_AR_Current&vintage=Current_Current' +
+        '&layers=' + encodeURIComponent('Census Tracts') + '&format=jsonp&callback=' + cb;
+      document.head.appendChild(s);
+    });
+  }
+  function normName(s) {
+    return s.toLowerCase().replace(/\./g, '').replace(/,?\s*(ca|calif|california)$/, '').replace(/^city of\s+/, '')
+      .replace(/^saint\s+/, 'st ').replace(/\s+/g, ' ').trim();
+  }
+  function rankPlace(a, b) {
+    var k = function (p) { return p[1] === 'cdp' ? 1 : 0; };
+    var ar = function (p) { return (p[5][2] - p[5][0]) * (p[5][3] - p[5][1]); };
+    return k(a) - k(b) || ar(b) - ar(a);
+  }
+  function parseLatLon(q) {
+    var m = q.match(/^\s*(-?\d{1,2}\.\d+)\s*[, ]\s*(-?\d{1,3}\.\d+)\s*$/);
+    if (!m) return null;
+    var lat = parseFloat(m[1]), lon = parseFloat(m[2]);
+    if (lat < 0 && lon > 0) { var t = lat; lat = lon; lon = t; }
+    return (lat > 30 && lat < 45 && lon < -110 && lon > -130) ? [lon, lat] : null;
+  }
+
+  function search(raw) {
+    var q = (raw || '').trim().replace(/\s+/g, ' ');
+    if (!q) return;
+    $('q').value = q;
+    $('q').blur();
+    setUrlQuery(q);
+    clearPin(); clearRadius(); clearZip(); setSelected(null); mainView = null;
+    ready.then(function () { return route(q); }).catch(function (e) {
+      if (window.console) console.error(e);
+      message('Something went wrong', 'Please try again. If it keeps happening, search by ZIP code.');
+    });
+  }
+  function route(q) {
+    if (/^\d{5}(-\d{4})?$/.test(q)) return searchZip(q.slice(0, 5));
+    var g = q.replace(/\s/g, '');
+    if (/^\d{11}$/.test(g)) return showTract(g, { fit: true, query: g });
+    var ll = parseLatLon(q);
+    if (ll) return searchPoint(ll, q);
+    if (!/\d/.test(q)) return searchPlace(q);
+    return searchAddress(q);
+  }
+  function searchZip(z) {
+    busy('Finding ZIP ' + z + '…');
+    return loadZips().then(function (Z) {
+      var info = Z[z];
+      if (!info) {
+        var n = parseInt(z, 10);
+        var why = (n >= 90000 && n <= 93599) ? 'That ZIP code is in Southern California, outside this map.' : 'That ZIP code is not in the 48 Northern and Central California counties this map covers.';
+        return message('ZIP ' + z + ' not found', why);
+      }
+      drawZip(z);
+      showList({ kind: 'ZIP code area', title: 'ZIP ' + z, query: z, items: info.t, bbox: info.b, unit: 'of ZIP', unitLong: 'ZIP area',
+        note: 'Approximate ZIP area (Census ZIP Code Tabulation Area).' + (info.cov < 0.98 ? ' Part of this ZIP lies outside the map’s counties.' : '') });
+    });
+  }
+  function searchPlace(q) {
+    busy('Finding ' + q + '…');
+    return loadPlaces().then(function (P) {
+      var n = normName(q);
+      var hits = P.filter(function (p) { return normName(p[0]) === n; }).sort(rankPlace);
+      if (hits.length) return showPlace(hits[0], q, hits.slice(1));
+      var sugg = n.length >= 2 ? P.filter(function (p) { return normName(p[0]).indexOf(n) === 0; }).sort(rankPlace).slice(0, 8) : [];
+      if (!sugg.length && n.length >= 4) sugg = P.filter(function (p) { return normName(p[0]).indexOf(n) > 0; }).sort(rankPlace).slice(0, 6);
+      if (sugg.length) {
+        return message('Did you mean…', 'No city or community is named exactly “' + q + '”. Choose one:',
+          h('div', { class: 'examples' }, sugg.map(function (p) {
+            return h('button', { type: 'button', onclick: function () { $('q').value = p[0]; setUrlQuery(p[0]); showPlace(p, p[0], []); } },
+              p[0] + ', ' + p[2] + ' County');
+          })));
+      }
+      return message('Not found', 'No city or community named “' + q + '” is in this map. Try a ZIP code or a full street address, such as 1950 Parkside Dr, Concord, CA.');
+    });
+  }
+  function showPlace(p, q, others) {
+    var kind = p[1] === 'cdp' ? 'Community (unincorporated)' : (p[1] === 'town' ? 'Town' : 'City');
+    showList({ kind: kind + ' · ' + p[2] + ' County', title: p[0], query: q || p[0], items: p[6], bbox: p[5], unit: 'of area', unitLong: 'place',
+      note: 'Census tracts that overlap ' + p[0] + '.' + (others && others.length ? ' Also named ' + p[0] + ': ' + others.map(function (x) { return x[2] + ' County'; }).join(', ') + '.' : '') });
+  }
+  function searchPoint(ll, q) {
+    busy('Finding the census tract…');
+    placePin(ll);
+    var cs = countiesIn(ll[0], ll[1], ll[0], ll[1]);
+    return Promise.all(cs.map(ensureCounty)).then(function () {
+      var hit = null;
+      tractById.forEach(function (t) {
+        if (!hit && t.bbox[0] <= ll[0] && t.bbox[2] >= ll[0] && t.bbox[1] <= ll[1] && t.bbox[3] >= ll[1] && contains(t.geom, ll[0], ll[1])) hit = t;
+      });
+      if (!hit) { flyTo(ll, 12); return message('No tract here', 'That point is outside the map’s counties or on water.'); }
+      return showTract(hit.id, { address: ll[1].toFixed(5) + ', ' + ll[0].toFixed(5), addressNote: 'Coordinates you entered', point: ll, radius: true, query: q });
+    });
+  }
+  function searchAddress(q) {
+    busy('Looking up the address…');
+    return geocode(q).then(function (data) {
+      var m = (data && data.result && data.result.addressMatches) || [];
+      if (!m.length) {
+        return message('Address not found', 'The U.S. Census Bureau could not match “' + q + '”. Add the city and ZIP code, check the spelling, or search by ZIP code.');
+      }
+      var a = m[0], ll = [a.coordinates.x, a.coordinates.y];
+      var tr = ((a.geographies || {})['Census Tracts'] || [])[0];
+      var gid = tr && tr.GEOID;
+      placePin(ll);
+      if (!gid || gid.slice(0, 2) !== '06' || !META.counties[gid.slice(2, 5)]) {
+        flyTo(ll, 11);
+        return message('Outside coverage', a.matchedAddress + ' is outside this map, which covers 48 counties of Northern and Central California.');
+      }
+      return showTract(gid, { address: a.matchedAddress, point: ll, radius: true, query: q });
+    }, function () {
+      message('Address service unavailable', 'The U.S. Census Bureau address service did not answer. Please try again in a moment, or search by ZIP code.');
+    });
+  }
+
+  /* ------------------------------------------------------------ legend and UI */
+  function buildLegend() {
+    var body = $('lg-body');
+    ORDER.forEach(function (b) {
+      var B = BANDS[b];
+      var row = h('button', { class: 'lg-row', type: 'button', 'aria-pressed': 'true' },
+        h('span', { class: 'sw', style: '--c:' + B.color }),
+        h('span', { class: 'lg-tx' }, h('b', { text: B.label }), h('small', { text: B.short })));
+      row.addEventListener('click', function () {
+        visible[b] = !visible[b];
+        row.classList.toggle('off', !visible[b]);
+        row.setAttribute('aria-pressed', String(visible[b]));
+        applyFilters();
+      });
+      body.appendChild(row);
+    });
+    $('lg-head').addEventListener('click', function () {
+      var closed = $('legend').classList.toggle('closed');
+      $('lg-head').setAttribute('aria-expanded', String(!closed));
+    });
+  }
+  function welcome() {
+    openPanel(h('div', { class: 'msg' },
+      h('h3', { text: 'Find NACA areas' }),
+      h('p', { text: 'Type a ZIP code, a city, or a street address. Green tracts are NACA Priority Areas, blue are Eligible Areas.' }),
+      h('div', { class: 'examples' }, ['95814', 'Walnut Creek', '1950 Parkside Dr, Concord, CA'].map(function (x) {
+        return h('button', { type: 'button', onclick: function () { search(x); } }, x);
+      }))));
+  }
+  function webglOK() {
+    try { var c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; }
+  }
+  function setTopH() {
+    document.documentElement.style.setProperty('--topH', $('top').offsetHeight + 'px');
+  }
+
+  function start() {
+    buildLegend();
+    setTopH();
+    window.addEventListener('resize', setTopH);
+    if (window.innerWidth < 700) { $('legend').classList.add('closed'); $('lg-head').setAttribute('aria-expanded', 'false'); }
+    $('search').addEventListener('submit', function (e) { e.preventDefault(); search($('q').value); });
+    $('panel-x').addEventListener('click', closePanel);
+    $('about-btn').addEventListener('click', function () {
+      var d = $('about');
+      if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+    });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('panel').hidden && !$('about').open) closePanel(); });
+
+    var q0 = new URLSearchParams(location.search).get('q');
+    if (q0) { $('q').value = q0; busy('Loading the map…'); } else welcome();
+
+    if (!window.maplibregl || !webglOK()) {
+      message('Map cannot start', 'This browser cannot draw the map (WebGL is off or unavailable). Please open the page in Safari, Chrome or Edge.');
+      return;
+    }
+    Promise.all([loadStyle(), fetchJSON('data/meta.json'), fetchJSON('data/overview.json')]).then(function (res) {
+      META = res[1];
+      buildOverview(res[2]);
+      map = new maplibregl.Map({
+        container: 'map', style: res[0], bounds: CFG.coverage, fitBoundsOptions: { padding: pads() },
+        maxBounds: CFG.maxBounds, minZoom: 4.5, maxZoom: 18.5, dragRotate: false, pitchWithRotate: false, touchPitch: false,
+        attributionControl: false, renderWorldCopies: false, fadeDuration: 150
+      });
+      window.__map = map;
+      map.touchZoomRotate.disableRotation();
+      map.keyboard.disableRotation();
+      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+      map.addControl(new maplibregl.AttributionControl({ compact: true,
+        customAttribution: 'U.S. Census Bureau · FFIEC 2026' }), 'bottom-right');
+      map.addControl(new maplibregl.ScaleControl({ unit: 'imperial', maxWidth: 100 }), 'bottom-right');
+      map.on('error', function (e) { if (window.console) console.warn('map:', e && e.error ? e.error.message : e); });
+      map.on('load', function () {
+        addLayers();
+        loadBorders();
+        map.on('moveend', loadVisible);
+        loadVisible();
+        map.on('click', function (e) {
+          var fs = map.queryRenderedFeatures(e.point, { layers: ['tract-fill', 'over-fill'] });
+          if (!fs.length) return;
+          fs.sort(function (a, b) { return (a.layer.id === 'tract-fill' ? 0 : 1) - (b.layer.id === 'tract-fill' ? 0 : 1); });
+          var ll = [e.lngLat.lng, e.lngLat.lat];
+          var mv = mainView;
+          showTract(fs[0].properties.id, { click: ll, eyebrow: 'Selected on the map', back: mv ? { label: mv.label, fn: mv.show } : null });
+        });
+        map.on('mouseenter', 'tract-fill', function () { map.getCanvas().style.cursor = 'pointer'; });
+        map.on('mouseleave', 'tract-fill', function () { map.getCanvas().style.cursor = ''; });
+        map.on('mouseenter', 'over-fill', function () { map.getCanvas().style.cursor = 'pointer'; });
+        map.on('mouseleave', 'over-fill', function () { map.getCanvas().style.cursor = ''; });
+        window.__ready = true;
+        resolveReady();
+        if (q0) search(q0);
+      });
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      message('Map data did not load', 'Please check the connection and reload the page.');
+    });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
