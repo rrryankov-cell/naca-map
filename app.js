@@ -1157,6 +1157,8 @@
   }
 
   function start() {
+    var counting = new URLSearchParams(location.search).get('counting');   /* ?counting=off: the owner's Home Screen shortcut */
+    try { if (counting === 'off') localStorage.setItem('skipgc', 't'); else if (counting === 'on') localStorage.removeItem('skipgc'); } catch (e) { /* storage blocked */ }
     var tog = gcToggle();
     if (!tog) gcPageview();
     showVisits();

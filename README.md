@@ -55,6 +55,8 @@ Search text, addresses, coordinates, tract numbers and the page's `?q=` link are
 `localhost`. The visit count in the legend and on the About page comes from GoatCounter's public counter and stays
 hidden until "Allow adding visitor counts on your website" is on in GoatCounter's settings. To stop counting your own
 visits in a browser, open the site once with `#toggle-goatcounter` at the end of the address; open it again to undo.
+A Home Screen shortcut keeps its own storage, so add the owner's shortcut from `?counting=off` (it stays in the
+shortcut's address and switches counting off on every launch; `?counting=on` switches it back on).
 
 ## Homes for sale
 
