@@ -33,8 +33,10 @@ Plain static files, no server code, no accounts, no cookies, no tracking.
 - `vendor/`: MapLibre GL JS 5.24.1 (BSD-3-Clause). `fonts/`: Open Sans glyphs (Apache 2.0) for the backup map.
 
 Street map tiles come from OpenFreeMap (free, no key). If it cannot be reached, the page falls back to
-OpenStreetMap's standard tiles. Addresses are located by the U.S. Census Bureau's public geocoder, which also
-returns the census tract.
+OpenStreetMap's standard tiles. As you type, address suggestions come from Photon (Komoot's free OpenStreetMap
+search service), and cities and ZIP codes are suggested from the site's own data. The address you pick is located
+by the U.S. Census Bureau's public geocoder, which also returns the census tract; if the Census Bureau has no match,
+the map uses the suggestion's OpenStreetMap location and says so.
 
 ## Data sources
 
@@ -43,6 +45,7 @@ returns the census tract.
 - ZIP areas: Census Bureau 2020 ZIP Code Tabulation Areas and the ZCTA-to-tract relationship file.
 - Cities and communities: Census Bureau 2025 TIGER/Line places.
 - Street map: © OpenStreetMap contributors (ODbL), via OpenFreeMap / OpenMapTiles.
+- Address suggestions: Photon by Komoot, from © OpenStreetMap contributors.
 
 Coverage: every California county except San Luis Obispo, Kern, San Bernardino, Santa Barbara, Ventura,
 Los Angeles, Orange, Riverside, San Diego and Imperial.

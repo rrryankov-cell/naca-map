@@ -9,6 +9,8 @@
     styleUrl: 'https://tiles.openfreemap.org/styles/positron',
     osmTiles: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     geocoder: 'https://geocoding.geo.census.gov/geocoder/geographies/onelineaddress',
+    suggestUrl: 'https://photon.komoot.io/api/',
+    suggestBbox: '-124.6,35.6,-117.6,42.1',
     coverage: [[-124.45, 35.75], [-117.75, 42.05]],
     maxBounds: [[-129.5, 32.5], [-112.5, 44.5]],
     detailZoom: 8.4,
@@ -553,26 +555,32 @@
     return (lat > 30 && lat < 45 && lon < -110 && lon > -130) ? [lon, lat] : null;
   }
 
-  function search(raw) {
+  /* hint (from the address picker): { place } | { ll, label, street } | { ll, label, approx } */
+  function search(raw, hint) {
     var q = (raw || '').trim().replace(/\s+/g, ' ');
     if (!q) return;
+    clearTimeout(SUG.timer);
+    hideSug();
+    SUG.seq++;
     $('q').value = q;
     $('q').blur();
     setUrlQuery(q);
     clearPin(); clearRadius(); clearZip(); setSelected(null); mainView = null;
-    ready.then(function () { return route(q); }).catch(function (e) {
+    ready.then(function () { return route(q, hint); }).catch(function (e) {
       if (window.console) console.error(e);
       message('Something went wrong', 'Please try again. If it keeps happening, search by ZIP code.');
     });
   }
-  function route(q) {
+  function route(q, hint) {
+    if (hint && hint.place) return showPlace(hint.place, q, []);
+    if (hint && hint.street) return searchPoint(hint.ll, q, { label: hint.label, note: 'Street location from OpenStreetMap. Add a house number for the exact tract.' });
     if (/^\d{5}(-\d{4})?$/.test(q)) return searchZip(q.slice(0, 5));
     var g = q.replace(/\s/g, '');
     if (/^\d{11}$/.test(g)) return showTract(g, { fit: true, query: g });
     var ll = parseLatLon(q);
     if (ll) return searchPoint(ll, q);
     if (!/\d/.test(q)) return searchPlace(q);
-    return searchAddress(q);
+    return searchAddress(q, hint);
   }
   function searchZip(z) {
     busy('Finding ZIP ' + z + '…');
@@ -611,7 +619,8 @@
     showList({ kind: kind + ' · ' + p[2] + ' County', title: p[0], query: q || p[0], items: p[6], bbox: p[5], unit: 'of area', unitLong: 'place',
       note: 'Census tracts that overlap ' + p[0] + '.' + (others && others.length ? ' Also named ' + p[0] + ': ' + others.map(function (x) { return x[2] + ' County'; }).join(', ') + '.' : '') });
   }
-  function searchPoint(ll, q) {
+  function searchPoint(ll, q, o) {
+    o = o || {};
     busy('Finding the census tract…');
     placePin(ll);
     var cs = countiesIn(ll[0], ll[1], ll[0], ll[1]);
@@ -621,14 +630,21 @@
         if (!hit && t.bbox[0] <= ll[0] && t.bbox[2] >= ll[0] && t.bbox[1] <= ll[1] && t.bbox[3] >= ll[1] && contains(t.geom, ll[0], ll[1])) hit = t;
       });
       if (!hit) { flyTo(ll, 12); return message('No tract here', 'That point is outside the map’s counties or on water.'); }
-      return showTract(hit.id, { address: ll[1].toFixed(5) + ', ' + ll[0].toFixed(5), addressNote: 'Coordinates you entered', point: ll, radius: true, query: q });
+      return showTract(hit.id, { address: o.label || (ll[1].toFixed(5) + ', ' + ll[0].toFixed(5)), addressNote: o.note || 'Coordinates you entered',
+        point: ll, radius: true, query: q });
     });
   }
-  function searchAddress(q) {
+  function fallbackToPoint(q, hint) {
+    return searchPoint(hint.ll, q, { label: hint.label, note: hint.approx
+      ? 'Approximate: the Census Bureau could not match this house number, so the map used the street location from OpenStreetMap.'
+      : 'Located with OpenStreetMap data because the Census Bureau geocoder returned no match. Confirm in the FFIEC geocoder.' });
+  }
+  function searchAddress(q, hint) {
     busy('Looking up the address…');
     return geocode(q).then(function (data) {
       var m = (data && data.result && data.result.addressMatches) || [];
       if (!m.length) {
+        if (hint && hint.ll) return fallbackToPoint(q, hint);
         return message('Address not found', 'The U.S. Census Bureau could not match “' + q + '”. Add the city and ZIP code, check the spelling, or search by ZIP code.');
       }
       var a = m[0], ll = [a.coordinates.x, a.coordinates.y];
@@ -641,7 +657,168 @@
       }
       return showTract(gid, { address: a.matchedAddress, point: ll, radius: true, query: q });
     }, function () {
+      if (hint && hint.ll) return fallbackToPoint(q, hint);
       message('Address service unavailable', 'The U.S. Census Bureau address service did not answer. Please try again in a moment, or search by ZIP code.');
+    });
+  }
+
+  /* ------------------------------------------------------------ address picker (type-ahead) */
+  var SUG = { items: [], index: -1, timer: null, ctl: null, seq: 0, cache: new Map(), noLayer: false };
+  var SUG_ICON = {
+    addr: '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 2C7.6 2 4 5.5 4 9.9 4 15.8 12 22 12 22s8-6.2 8-12.1C20 5.5 16.4 2 12 2Z" fill="#dc2626"/><circle cx="12" cy="9.8" r="3" fill="#fff"/></svg>',
+    street: '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M8.5 3 5 21M15.5 3 19 21" stroke="#6b7280" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M12 4v3M12 10.5v3M12 17v3" stroke="#6b7280" stroke-width="2" stroke-linecap="round"/></svg>',
+    place: '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M3 21h18M5 21V10l5-3v14M10 21V4l9 4v13" stroke="#16a34a" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>',
+    zip: '<svg viewBox="0 0 24 24" width="20" height="20"><rect x="3" y="6" width="18" height="12" rx="2" stroke="#7c3aed" stroke-width="2" fill="none"/><path d="M7 10h4M7 14h7" stroke="#7c3aed" stroke-width="2" stroke-linecap="round"/></svg>'
+  };
+  function hideSug() {
+    var b = $('sug');
+    if (!b) return;
+    b.hidden = true; SUG.index = -1;
+    $('q').setAttribute('aria-expanded', 'false');
+    $('q').removeAttribute('aria-activedescendant');
+  }
+  function renderSug(items, loading) {
+    var b = $('sug');
+    SUG.items = items; SUG.index = -1;
+    b.replaceChildren();
+    items.forEach(function (it, i) {
+      var li = h('li', { id: 'sug-' + i, role: 'option', class: 'sug-item', 'aria-selected': 'false' },
+        h('span', { class: 'sug-ic', svg: SUG_ICON[it.kind] }),
+        h('span', { class: 'sug-tx' }, h('b', { text: it.label }), it.sub ? h('small', { text: it.sub }) : null));
+      li.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      li.addEventListener('click', function () { pickSug(it); });
+      b.appendChild(li);
+    });
+    if (loading) b.appendChild(h('li', { class: 'sug-note', role: 'presentation' }, h('span', { class: 'spin sm', 'aria-hidden': 'true' }), 'Looking up addresses…'));
+    else if (!items.length) b.appendChild(h('li', { class: 'sug-note', role: 'presentation', text: 'No suggestions. Press Search to look up what you typed.' }));
+    if (items.some(function (it) { return it.kind === 'addr' || it.kind === 'street'; })) {
+      b.appendChild(h('li', { class: 'sug-foot', role: 'presentation', text: 'Address suggestions: Photon by Komoot · © OpenStreetMap contributors' }));
+    }
+    b.hidden = false;
+    $('q').setAttribute('aria-expanded', 'true');
+  }
+  function moveSug(d) {
+    var n = SUG.items.length, b = $('sug');
+    if (!n || b.hidden) return;
+    var i = SUG.index + d;
+    if (i >= n) i = -1; else if (i < -1) i = n - 1;
+    SUG.index = i;
+    Array.prototype.forEach.call(b.querySelectorAll('.sug-item'), function (li, k) { li.setAttribute('aria-selected', String(k === i)); });
+    if (i >= 0) {
+      $('q').setAttribute('aria-activedescendant', 'sug-' + i);
+      var el = $('sug-' + i); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    } else $('q').removeAttribute('aria-activedescendant');
+  }
+  function localSug(v) {
+    var out = [];
+    if (/^\d{3,5}$/.test(v) && ZIPS) {
+      Object.keys(ZIPS).filter(function (z) { return z.indexOf(v) === 0; }).sort().slice(0, 6).forEach(function (z) {
+        var t = ZIPS[z].t[0], c = t && META && META.counties[t[0].slice(2, 5)];
+        out.push({ kind: 'zip', label: 'ZIP ' + z, sub: 'ZIP code area' + (c ? ' · ' + c.name + ' County' : ''), zip: z });
+      });
+    } else if (!/\d/.test(v) && PLACES) {
+      var n = normName(v);
+      if (n.length < 2) return out;
+      var starts = function (p) { var m = normName(p[0]); return m.indexOf(n) === 0 ? 0 : (m.indexOf(' ' + n) > 0 ? 1 : 2); };
+      PLACES.filter(function (p) { return starts(p) < 2; })
+        .sort(function (a, b) { return starts(a) - starts(b) || rankPlace(a, b); })
+        .slice(0, 3).forEach(function (p) {
+          out.push({ kind: 'place', label: p[0], sub: (p[1] === 'cdp' ? 'Community' : (p[1] === 'town' ? 'Town' : 'City')) + ' · ' + p[2] + ' County', place: p });
+        });
+    }
+    return out;
+  }
+  function parsePhoton(d) {
+    var out = [], seen = {};
+    ((d && d.features) || []).forEach(function (f) {
+      var p = f.properties || {};
+      if (p.countrycode && String(p.countrycode).toUpperCase() !== 'US') return;
+      if (p.state && p.state !== 'California') return;
+      var type = p.type || '';
+      var street = p.street || (type === 'street' ? p.name : null);
+      if (!street || !f.geometry || !f.geometry.coordinates) return;
+      if (SUG.noLayer && !(p.housenumber || type === 'street')) return;
+      var num = p.housenumber || '';
+      var city = p.city || p.town || p.village || p.locality || p.district || p.county || '';
+      var zip = p.postcode || '';
+      var label = (num ? num + ' ' : '') + street;
+      var sub = [city, ('CA ' + zip).trim()].filter(Boolean).join(', ');
+      var k = (label + '|' + city + '|' + zip).toLowerCase();
+      if (seen[k]) return;
+      seen[k] = 1;
+      out.push({ kind: num ? 'addr' : 'street', label: label, sub: sub, num: num, street: street, ll: f.geometry.coordinates.slice(0, 2) });
+    });
+    return out.slice(0, 6);
+  }
+  function photon(v) {
+    var key = v.toLowerCase();
+    if (SUG.cache.has(key)) return Promise.resolve(SUG.cache.get(key));
+    if (SUG.ctl) SUG.ctl.abort();
+    var ctl = window.AbortController ? new AbortController() : null;
+    SUG.ctl = ctl;
+    var c = map ? map.getCenter() : { lng: -121.6, lat: 38.4 };
+    var url = CFG.suggestUrl + '?q=' + encodeURIComponent(v) + '&limit=12&lang=en&bbox=' + CFG.suggestBbox +
+      '&lat=' + c.lat.toFixed(3) + '&lon=' + c.lng.toFixed(3) + (SUG.noLayer ? '' : '&layer=house&layer=street');
+    return fetch(url, ctl ? { signal: ctl.signal } : {}).then(function (r) {
+      if (!r.ok) {
+        if (r.status === 400 && !SUG.noLayer) { SUG.noLayer = true; return photon(v); }
+        throw new Error('suggestions ' + r.status);
+      }
+      return r.json().then(function (d) {
+        var res = parsePhoton(d);
+        if (SUG.cache.size > 80) SUG.cache.clear();
+        SUG.cache.set(key, res);
+        return res;
+      });
+    });
+  }
+  function suggest(v) {
+    var seq = ++SUG.seq;
+    Promise.all([loadZips().catch(function () {}), loadPlaces().catch(function () {})]).then(function () {
+      if (seq !== SUG.seq || document.activeElement !== $('q')) return;
+      var local = localSug(v);
+      if (/^\d{1,5}$/.test(v)) {               /* digits only: ZIP codes (or a house number still being typed) */
+        if (local.length) renderSug(local, false); else hideSug();
+        return;
+      }
+      renderSug(local, true);
+      photon(v).then(function (remote) {
+        if (seq !== SUG.seq || document.activeElement !== $('q')) return;
+        renderSug(local.concat(remote), false);
+      }, function (e) {
+        if (seq !== SUG.seq || (e && e.name === 'AbortError')) return;
+        if (local.length) renderSug(local, false); else hideSug();
+      });
+    });
+  }
+  function pickSug(it) {
+    hideSug();
+    if (it.kind === 'zip') return search(it.zip);
+    if (it.kind === 'place') return search(it.place[0], { place: it.place });
+    var tail = it.sub ? ', ' + it.sub : '';
+    var typedNum = ($('q').value.match(/^\s*(\d+[A-Za-z]?)\s+\S/) || [])[1];
+    if (it.kind === 'addr') return search(it.label + tail, { ll: it.ll, label: it.label + tail });
+    if (typedNum) return search(typedNum + ' ' + it.street + tail, { ll: it.ll, label: it.street + tail, approx: true });
+    return search(it.label + tail, { ll: it.ll, label: it.label + tail, street: true });
+  }
+  function setupSuggest() {
+    var input = $('q');
+    input.addEventListener('input', function () {
+      var v = input.value.trim().replace(/\s+/g, ' ');
+      clearTimeout(SUG.timer);
+      if (v.length < 3) { SUG.seq++; hideSug(); return; }
+      SUG.timer = setTimeout(function () { suggest(v); }, 220);
+    });
+    input.addEventListener('keydown', function (e) {
+      if ($('sug').hidden) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); moveSug(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); moveSug(-1); }
+      else if (e.key === 'Escape') { e.preventDefault(); hideSug(); }
+      else if (e.key === 'Enter' && SUG.index >= 0) { e.preventDefault(); pickSug(SUG.items[SUG.index]); }
+    });
+    input.addEventListener('blur', function () { setTimeout(hideSug, 200); });
+    input.addEventListener('focus', function () {
+      if (input.value.trim().length >= 3 && SUG.items.length) renderSug(SUG.items, false);
     });
   }
 
@@ -669,7 +846,7 @@
   function welcome() {
     openPanel(h('div', { class: 'msg' },
       h('h3', { text: 'Find NACA areas' }),
-      h('p', { text: 'Type a ZIP code, a city, or a street address. Green tracts are NACA Priority Areas, blue are Eligible Areas.' }),
+      h('p', { text: 'Start typing a ZIP code, a city or a street address and pick it from the list. Green tracts are NACA Priority Areas, blue are Eligible Areas.' }),
       h('div', { class: 'examples' }, ['95814', 'Walnut Creek', '1950 Parkside Dr, Concord, CA'].map(function (x) {
         return h('button', { type: 'button', onclick: function () { search(x); } }, x);
       }))));
@@ -687,6 +864,7 @@
     window.addEventListener('resize', setTopH);
     if (window.innerWidth < 700) { $('legend').classList.add('closed'); $('lg-head').setAttribute('aria-expanded', 'false'); }
     $('search').addEventListener('submit', function (e) { e.preventDefault(); search($('q').value); });
+    setupSuggest();
     $('panel-x').addEventListener('click', closePanel);
     $('about-btn').addEventListener('click', function () {
       var d = $('about');

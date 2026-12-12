@@ -139,8 +139,8 @@ check("first view (site files) under 1.5 MB compressed", gz_kb < 1536, f"{raw_kb
 html = open(os.path.join(SITE, "index.html"), encoding="utf-8").read()
 js = open(os.path.join(SITE, "app.js"), encoding="utf-8").read()
 hosts = sorted(set(__import__("re").findall(r"https://([a-z0-9.\-]+)/", js)))
-check("the app talks only to the street-map service and the Census geocoder", set(hosts) <= {"tiles.openfreemap.org", "tile.openstreetmap.org",
-      "geocoding.geo.census.gov", "www.naca.com", "geomap.ffiec.gov", "www.openstreetmap.org"}, f"hosts in app.js: {hosts}")
+check("the app talks only to the street map, address suggestions and the Census geocoder", set(hosts) <= {"tiles.openfreemap.org", "tile.openstreetmap.org",
+      "geocoding.geo.census.gov", "photon.komoot.io", "www.naca.com", "geomap.ffiec.gov", "www.openstreetmap.org"}, f"hosts in app.js: {hosts}")
 check("no analytics, cookies or storage", not any(k in js.lower() for k in ("document.cookie", "localstorage", "gtag", "analytics")))
 total = sum(os.path.getsize(p) for p in glob.glob(os.path.join(SITE, "**", "*"), recursive=True) if os.path.isfile(p))
 print(f"   site total {total / 1e6:.1f} MB in {sum(1 for p in glob.glob(os.path.join(SITE, '**', '*'), recursive=True) if os.path.isfile(p))} files")
