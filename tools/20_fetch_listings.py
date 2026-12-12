@@ -6,16 +6,16 @@ RENTCAST_API_KEY environment variable, filled from a GitHub repository secret. I
 to a file or printed.
 
 Area:   a circle of RADIUS_MI miles around Clayton City Hall (6000 Heritage Trail, Clayton, CA).
-Budget: at most MONTHLY_CAP RentCast requests per calendar month (RentCast's free plan includes 50).
-        Fetches are spread over the month so the data stays as fresh as the budget allows. A run
-        that would go over the cap fetches nothing.
+Budget: at most LISTINGS_MONTHLY_CAP RentCast requests per RentCast billing period (the free plan
+        includes 50). The plan renews on the 12th, late in the day Pacific time, so the count resets
+        at 00:00 UTC on the 13th. Fetches are spread over the period so the data stays as fresh as
+        the budget allows. A run that would go over the cap fetches nothing.
 
 Usage:  python3 tools/20_fetch_listings.py SITE_DIR
 Env:    RENTCAST_API_KEY       required to fetch
-        FORCE=1                manual run: skip the pacing check (never the monthly cap)
+        FORCE=1                manual run: skip the pacing check (never the cap)
         LISTINGS_MONTHLY_CAP   optional, default 45
 """
-import calendar
 import datetime as dt
 import json
 import math
@@ -34,6 +34,7 @@ TYPES = "Single Family|Condo|Townhouse|Multi-Family|Manufactured"
 PAGE = 500                                 # RentCast's maximum page size
 MAX_PAGES = 6
 DEFAULT_CAP = 45
+PERIOD_START_DAY = 13                      # RentCast renews on the 12th (Pacific evening); count from 00:00 UTC on the 13th
 MIN_HOURS = 20                             # never fetch more often than this, even with spare budget
 FIELDS = ["lon", "lat", "price", "beds", "baths", "sqft", "lot", "year", "type", "hoa", "listed", "dom",
           "kind", "address", "office", "tract", "band", "pct"]
@@ -129,21 +130,34 @@ def parse_time(s):
         return None
 
 
+def period_bounds(now):
+    """Start and end of the billing period that contains `now` (UTC), each at 00:00 on PERIOD_START_DAY."""
+    if now.day >= PERIOD_START_DAY:
+        y, m = now.year, now.month
+    else:
+        y, m = (now.year, now.month - 1) if now.month > 1 else (now.year - 1, 12)
+    start = dt.datetime(y, m, PERIOD_START_DAY, tzinfo=dt.timezone.utc)
+    end = dt.datetime(y + (m == 12), m % 12 + 1, PERIOD_START_DAY, tzinfo=dt.timezone.utc)
+    return start, end
+
+
 def decide(usage, now, cap, force):
-    """Return (fetch?, reason, usage) under the monthly cap and the pacing rule."""
-    month = now.strftime("%Y-%m")
+    """Return (fetch?, reason, usage) under the billing-period cap and the pacing rule."""
+    start, end = period_bounds(now)
+    period = start.strftime("%Y-%m-%d")
     usage = dict(usage or {})
-    if usage.get("month") != month:
-        usage.update(month=month, requests=0)
+    usage.pop("month", None)
+    if usage.get("period") != period:
+        usage.update(period=period, requests=0)
     usage["cap"] = cap
     remaining = cap - int(usage.get("requests") or 0)
     est = max(1, int(usage.get("last_pages") or 3))
     if remaining < est:
-        return False, f"monthly budget nearly used ({usage['requests']} of {cap} requests in {month})", usage
+        return False, f"budget nearly used ({usage['requests']} of {cap} requests in the billing period that began {period})", usage
     last = parse_time(usage.get("last_fetch"))
     if not force and last:
         hours = (now - last).total_seconds() / 3600
-        days_left = calendar.monthrange(now.year, now.month)[1] - now.day + 1
+        days_left = (end - now).total_seconds() / 86400
         interval = max(MIN_HOURS, 24 * days_left / max(1, remaining // est))
         if hours < interval - 2:
             return False, f"last fetch {hours:.0f} hours ago; the budget allows one about every {interval:.0f} hours", usage
@@ -215,7 +229,7 @@ def fetch_all(key, cap, usage, opener, sleep=time.sleep):
     out, offset, pages_needed, done = [], 0, None, 0
     for page in range(MAX_PAGES):
         if usage["requests"] >= cap:
-            raise FetchError(f"stopped at the monthly cap of {cap} requests; the previous listings are kept")
+            raise FetchError(f"stopped at the cap of {cap} requests for this billing period; the previous listings are kept")
         attempt = 0
         while True:
             attempt += 1
@@ -236,7 +250,7 @@ def fetch_all(key, cap, usage, opener, sleep=time.sleep):
                 pages_needed = None
             if pages_needed and usage["requests"] + pages_needed - 1 > cap:
                 usage["last_pages"] = pages_needed
-                raise FetchError(f"{total} listings need {pages_needed} requests, more than this month's remaining budget")
+                raise FetchError(f"{total} listings need {pages_needed} requests, more than this billing period's remaining budget")
         out.extend(data)
         done += 1
         if len(data) < PAGE:
@@ -292,7 +306,7 @@ def main(argv, env=None, opener=urllib.request.urlopen, now=None, sleep=time.sle
         usage["last_error"] = f"{stamp} {e}"
         write_json(usage_path, usage)
         print("Listings were not updated:", e)
-        print(f"Requests used this month: {usage['requests']} of {cap}")
+        print(f"Requests used this billing period (began {usage['period']}): {usage['requests']} of {cap}")
         return 1
 
     rows, seen = [], set()
@@ -314,7 +328,7 @@ def main(argv, env=None, opener=urllib.request.urlopen, now=None, sleep=time.sle
     write_json(usage_path, usage)
     in_tract = sum(1 for r in rows if r[15])
     print(f"Saved {len(rows)} homes for sale ({in_tract} matched to a census tract) from {len(raw)} RentCast "
-          f"listings in {pages} request(s). Requests used this month: {usage['requests']} of {cap}.")
+          f"listings in {pages} request(s). Requests used this billing period (began {usage['period']}): {usage['requests']} of {cap}.")
     return 0
 
 

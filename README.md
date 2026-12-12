@@ -65,9 +65,10 @@ to a Redfin search). Tract cards list the homes for sale in that tract.
 - Data: `data/listings.json`, written by `tools/20_fetch_listings.py` from RentCast's sale-listings API (active
   single-family, condo, townhouse, 2-4 unit and manufactured listings within 12 miles of Clayton City Hall). Each
   home is matched to its census tract with the site's own tract polygons. Agent phone numbers and emails are dropped.
-- Schedule: `.github/workflows/listings.yml` runs every day. The script spreads fetches over the month to stay under
-  `LISTINGS_MONTHLY_CAP` (45 by default; RentCast's free plan includes 50 requests). One fetch is one request per
-  500 listings. `data/listings-usage.json` records this month's count. To fetch now, run the workflow by hand
+- Schedule: `.github/workflows/listings.yml` runs every day. The script spreads fetches over each RentCast billing period
+  (it renews on the 12th, so the count resets at 00:00 UTC on the 13th) to stay under `LISTINGS_MONTHLY_CAP` (45 by
+  default; RentCast's free plan includes 50 requests). One fetch is one request per
+  500 listings. `data/listings-usage.json` records the period's count. To fetch now, run the workflow by hand
   (Actions > Update homes for sale > Run workflow); the cap still applies.
 - Key: the repository secret `RENTCAST_API_KEY`. It is used only inside the workflow and never committed or printed.
 - To change the area, edit `CENTER`, `CENTER_LABEL` and `RADIUS_MI` at the top of `tools/20_fetch_listings.py`.

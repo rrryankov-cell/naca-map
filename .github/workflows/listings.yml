@@ -1,7 +1,7 @@
 # Refreshes data/listings.json (homes for sale shown on the map) from RentCast.
 # The RentCast key lives only in the repository secret RENTCAST_API_KEY.
-# tools/20_fetch_listings.py keeps usage under the monthly cap (45 by default; RentCast's free plan includes 50)
-# and spreads fetches over the month, so most daily runs end quickly without calling RentCast.
+# tools/20_fetch_listings.py keeps usage under 45 requests per RentCast billing period (the plan renews on the 12th;
+# the free plan includes 50) and spreads fetches over the period, so most daily runs end quickly without calling RentCast.
 name: Update homes for sale
 
 on:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: "Fetch now, even if the last fetch was recent (the monthly cap still applies)"
+        description: "Fetch now, even if the last fetch was recent (the billing-period cap still applies)"
         type: boolean
         default: true
 
