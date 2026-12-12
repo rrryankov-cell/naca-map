@@ -15,8 +15,7 @@ on:
         default: true
 
 permissions:
-  contents: write
-  pages: write
+  contents: write              # commit the refreshed listings; the push itself republishes GitHub Pages
 
 concurrency:
   group: listings
@@ -46,10 +45,3 @@ jobs:
           git commit -m "Update homes for sale"
           git push
           echo "changed=yes" >> "$GITHUB_OUTPUT"
-
-      - name: Ask GitHub Pages to publish
-        if: success() && steps.save.outputs.changed == 'yes'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api -X POST "repos/${{ github.repository }}/pages/builds" > /dev/null && echo "Pages build requested."
