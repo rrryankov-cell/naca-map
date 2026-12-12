@@ -22,7 +22,7 @@ FFIEC geocoder (https://geomap.ffiec.gov/ffiecgeomap/) and with a NACA counselor
 
 ## How it works
 
-Plain static files, no server code, no accounts, no cookies, no tracking.
+Plain static files, no server code, no accounts, no cookies. Visits are counted with GoatCounter (see below).
 
 - `index.html`, `app.js`, `app.css`: the page.
 - `data/overview.json`: all 3,651 tracts, simplified, for zoomed-out views.
@@ -37,6 +37,24 @@ OpenStreetMap's standard tiles. As you type, address suggestions come from Photo
 search service), and cities and ZIP codes are suggested from the site's own data. The address you pick is located
 by the U.S. Census Bureau's public geocoder, which also returns the census tract; if the Census Bureau has no match,
 the map uses the suggestion's OpenStreetMap location and says so.
+
+## Visit counts and usage stats
+
+The page counts visits with GoatCounter (dashboard: https://nacamap.goatcounter.com, free, no cookies). A small
+function in `app.js` sends the hits itself instead of loading GoatCounter's script, so nothing outside this list
+leaves the page:
+
+- the page view: path `/naca-map`, screen width, and the referring site (origin and path, never its query string);
+- one event per action, named from coarse places only. Searches: `search/zip/<zip>`, `search/city/<county>/<city>`,
+  `search/address/<county>` (also `coords`, `geoid`, `street`, `approx`, `osm-fallback`), the result color
+  `band/<name>`, and how the search started, `input/<typed|picked-...|link|example>`. Tools: `tool/radius-6mi`,
+  `tool/copy-link`, `tool/about`, `map/tap-tract/<county>`. Links out: `out/<site>`. Problems: `search/not-found/...`,
+  `search/outside/address`, `error/<what>`.
+
+Search text, addresses, coordinates, tract numbers and the page's `?q=` link are never sent. Nothing is counted on
+`localhost`. The visit count in the legend and on the About page comes from GoatCounter's public counter and stays
+hidden until "Allow adding visitor counts on your website" is on in GoatCounter's settings. To stop counting your own
+visits in a browser, open the site once with `#toggle-goatcounter` at the end of the address; open it again to undo.
 
 ## Data sources
 

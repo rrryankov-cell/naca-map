@@ -1,7 +1,8 @@
 /* NACA Tract Map – Northern California.
-   A static site: no server code, no accounts, no tracking.
+   A static site: no server code, no accounts, no cookies.
    Data: FFIEC 2026 census file; U.S. Census Bureau 2025 TIGER/Line tracts and 2020 ZCTAs.
-   Street map: OpenFreeMap (OpenStreetMap data). Address lookup: U.S. Census Bureau geocoder. */
+   Street map: OpenFreeMap (OpenStreetMap data). Address lookup: U.S. Census Bureau geocoder.
+   Visit counts: GoatCounter, sent by the small function below (never search text, addresses or coordinates). */
 (function () {
   'use strict';
 
@@ -16,7 +17,9 @@
     detailZoom: 8.4,
     labelZoom: 11.2,
     nacaUrl: 'https://www.naca.com/area-eligibility/',
-    ffiecUrl: 'https://geomap.ffiec.gov/ffiecgeomap/'
+    ffiecUrl: 'https://geomap.ffiec.gov/ffiecgeomap/',
+    statsUrl: 'https://nacamap.goatcounter.com/count',
+    counterUrl: 'https://nacamap.goatcounter.com/counter/'
   };
   var BASE = location.origin + location.pathname.replace(/[^/]*$/, '');
 
@@ -138,6 +141,95 @@
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(done, function () { window.prompt('Copy this:', text); });
     } else { window.prompt('Copy this:', text); }
+  }
+
+  /* ------------------------------------------------------------ visit counting (GoatCounter)
+     Each hit carries only: this page's path or an event name built from a county, city or ZIP name,
+     the screen width and the referring site. Never the search text, an address, coordinates or the ?q= link. */
+  var GC = { path: location.pathname.replace(/index\.html$/, '').replace(/\/+$/, '') || '/', once: {} };
+  function gcLocal() {
+    if (window.NACA_GC_ALLOW_LOCAL) return false;                     /* set only by the test scripts */
+    return location.protocol === 'file:' ||
+      /(^localhost$|\.localhost$|^127\.|^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\.|^0\.0\.0\.0$|^\[::1\]$)/.test(location.hostname);
+  }
+  function gcSkipped() {
+    if (gcLocal()) return true;
+    try { return localStorage.getItem('skipgc') === 't'; } catch (e) { return false; }
+  }
+  function gcSend(d) {
+    try {
+      if (gcSkipped()) return;
+      d.s = window.screen ? window.screen.width : '';
+      if (navigator.webdriver) d.b = 153;                              /* GoatCounter's own bot flag */
+      d.rnd = Math.random().toString(36).slice(2, 7);
+      var url = CFG.statsUrl + '?' + Object.keys(d).filter(function (k) { return d[k] !== '' && d[k] != null; })
+        .map(function (k) { return k + '=' + encodeURIComponent(d[k]); }).join('&');
+      if (navigator.sendBeacon && navigator.sendBeacon(url)) return;
+      new Image().src = url;
+    } catch (e) { /* counting must never get in the way of the map */ }
+  }
+  function track(name, title, once) {
+    if (once) { if (GC.once[name]) return; GC.once[name] = 1; }
+    gcSend({ p: name, t: title || name, e: 'true' });
+  }
+  function slug(s) {
+    s = String(s || '').toLowerCase();
+    if (s.normalize) s = s.normalize('NFD').replace(/[̀-ͯ]/g, '');
+    return s.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  }
+  function gcPageview() {
+    var r = '';
+    try {
+      if (document.referrer) {
+        var u = new URL(document.referrer);
+        if (u.origin !== location.origin) r = u.origin + u.pathname;   /* the referring site, never its query string */
+      }
+    } catch (e) { /* ignore */ }
+    var send = function () { gcSend({ p: GC.path, t: 'NACA Tract Map', r: r }); };
+    if (!('visibilityState' in document) || document.visibilityState === 'visible') { send(); return; }
+    var f = function () {
+      if (document.visibilityState !== 'visible') return;
+      document.removeEventListener('visibilitychange', f);
+      send();
+    };
+    document.addEventListener('visibilitychange', f);
+  }
+  function showVisits() {
+    var els = document.querySelectorAll('[data-visits]');
+    if (!els.length || !window.fetch || gcLocal()) return;
+    fetch(CFG.counterUrl + encodeURIComponent(GC.path) + '.json').then(function (r) {
+      if (!r.ok) throw new Error('counter ' + r.status);
+      return r.json();
+    }).then(function (d) {
+      var n = String((d && (d.count || d.count_unique)) || '').trim(), num = parseInt(n.replace(/\D/g, ''), 10);
+      if (!num) return;
+      Array.prototype.forEach.call(els, function (el) { el.textContent = n + (num === 1 ? ' visit' : ' visits'); el.hidden = false; });
+    }).catch(function () { /* counter switched off in GoatCounter or unreachable: stay hidden */ });
+  }
+  /* The site owner opens the page with #toggle-goatcounter to stop (or restart) counting his own visits. */
+  function gcToggle() {
+    if (location.hash !== '#toggle-goatcounter') return '';
+    var off;
+    try {
+      off = localStorage.getItem('skipgc') !== 't';
+      if (off) localStorage.setItem('skipgc', 't'); else localStorage.removeItem('skipgc');
+    } catch (e) { return ''; }
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ }
+    return off ? 'off' : 'on';
+  }
+  var INPUT_TITLE = { typed: 'Search typed and submitted', link: 'Opened from a shared link', example: 'Example search tapped',
+    'picked-address': 'Address picked from suggestions', 'picked-street': 'Street picked from suggestions',
+    'picked-city': 'City picked from suggestions', 'picked-zip': 'ZIP code picked from suggestions' };
+  var EV_TITLE = { 'search/address': 'Address search', 'search/geoid': 'Tract number search', 'search/coords': 'Coordinates search',
+    'search/street': 'Street picked without a house number', 'search/approx': 'House number not matched, street location used',
+    'search/osm-fallback': 'Census geocoder missed, OpenStreetMap location used' };
+  function trackTract(t, ev) {
+    if (!ev) return;
+    var cn = META.counties[t.c].name;
+    if (ev === 'tap') { track('map/tap-tract/' + slug(cn), 'Tract tapped on the map · ' + cn + ' County'); return; }
+    if (ev === 'list') { track('tool/list-tract', 'Tract opened from a ZIP or city list'); return; }
+    track(ev + '/' + slug(cn), (EV_TITLE[ev] || ev) + ' · ' + cn + ' County');
+    track('band/' + slug(BANDS[t.b].label), 'Search result: ' + BANDS[t.b].label);
   }
 
   /* ------------------------------------------------------------ panel */
@@ -419,9 +511,9 @@
     o = o || {};
     var B = BANDS[t.b], msa = META.msas[t.m] || null, county = META.counties[t.c].name + ' County';
     var gidCopy = h('button', { class: 'copy', type: 'button', text: 'Copy' });
-    gidCopy.addEventListener('click', function () { copyText(t.id, gidCopy); });
+    gidCopy.addEventListener('click', function () { copyText(t.id, gidCopy); track('tool/copy-geoid', 'Tract number copied'); });
     var shareBtn = h('button', { type: 'button', text: 'Copy link' });
-    shareBtn.addEventListener('click', function () { copyText(linkFor(o.query || t.id), shareBtn); });
+    shareBtn.addEventListener('click', function () { copyText(linkFor(o.query || t.id), shareBtn); track('tool/copy-link', 'Share link copied'); });
     var node = h('div', null,
       o.back ? h('button', { class: 'back', type: 'button', onclick: o.back.fn }, '← ' + o.back.label) : null,
       o.address ? h('div', { class: 'addr' },
@@ -452,6 +544,7 @@
       b.addEventListener('click', function () {
         Array.prototype.forEach.call(seg.children, function (x) { x.setAttribute('aria-pressed', String(x === b)); });
         setRadius(mi, out);
+        if (mi) track('tool/radius-' + mi + 'mi', 'Radius ' + mi + (mi === 1 ? ' mile' : ' miles'));
       });
       seg.appendChild(b);
     });
@@ -468,6 +561,7 @@
       setSelected(id);
       var node = tractCard(t, o);
       openPanel(node);
+      trackTract(t, o.ev);
       if (o.address) mainView = { label: 'Back to the address', show: function () { setSelected(id); openPanel(node); } };
       if (o.point) flyTo(o.point, Math.max(map.getZoom(), 14.2));
       else if (o.fit) fitTo(t.bbox, 14.5);
@@ -501,12 +595,12 @@
         h('span', { class: 'pv', style: 'color:' + BANDS[x.b].ink, text: fmtPct(x.p) }),
         h('span', { class: 'sh', text: fmtShare(x.share) + ' ' + o.unit }));
       r.addEventListener('click', function () {
-        showTract(x.id, { fit: true, query: o.query, back: { label: 'Back to ' + o.title, fn: function () { render(false); } } });
+        showTract(x.id, { fit: true, query: o.query, ev: 'list', back: { label: 'Back to ' + o.title, fn: function () { render(false); } } });
       });
       rows.appendChild(r);
     });
     var shareBtn = h('button', { type: 'button', text: 'Copy link' });
-    shareBtn.addEventListener('click', function () { copyText(linkFor(o.query), shareBtn); });
+    shareBtn.addEventListener('click', function () { copyText(linkFor(o.query), shareBtn); track('tool/copy-link', 'Share link copied'); });
     var node = h('div', null,
       h('div', { class: 'eyebrow', text: o.kind }),
       h('div', { class: 'lh', text: o.title }),
@@ -555,8 +649,9 @@
     return (lat > 30 && lat < 45 && lon < -110 && lon > -130) ? [lon, lat] : null;
   }
 
-  /* hint (from the address picker): { place } | { ll, label, street } | { ll, label, approx } */
-  function search(raw, hint) {
+  /* hint (from the address picker): { place } | { ll, label, street } | { ll, label, approx }
+     src: how the search started, for the visit stats (typed, link, example, picked-...) */
+  function search(raw, hint, src) {
     var q = (raw || '').trim().replace(/\s+/g, ' ');
     if (!q) return;
     clearTimeout(SUG.timer);
@@ -565,6 +660,8 @@
     $('q').value = q;
     $('q').blur();
     setUrlQuery(q);
+    src = INPUT_TITLE[src] ? src : 'typed';
+    track('input/' + src, INPUT_TITLE[src]);
     clearPin(); clearRadius(); clearZip(); setSelected(null); mainView = null;
     ready.then(function () { return route(q, hint); }).catch(function (e) {
       if (window.console) console.error(e);
@@ -573,12 +670,12 @@
   }
   function route(q, hint) {
     if (hint && hint.place) return showPlace(hint.place, q, []);
-    if (hint && hint.street) return searchPoint(hint.ll, q, { label: hint.label, note: 'Street location from OpenStreetMap. Add a house number for the exact tract.' });
+    if (hint && hint.street) return searchPoint(hint.ll, q, { label: hint.label, note: 'Street location from OpenStreetMap. Add a house number for the exact tract.', ev: 'search/street' });
     if (/^\d{5}(-\d{4})?$/.test(q)) return searchZip(q.slice(0, 5));
     var g = q.replace(/\s/g, '');
-    if (/^\d{11}$/.test(g)) return showTract(g, { fit: true, query: g });
+    if (/^\d{11}$/.test(g)) return showTract(g, { fit: true, query: g, ev: 'search/geoid' });
     var ll = parseLatLon(q);
-    if (ll) return searchPoint(ll, q);
+    if (ll) return searchPoint(ll, q, { ev: 'search/coords' });
     if (!/\d/.test(q)) return searchPlace(q);
     return searchAddress(q, hint);
   }
@@ -589,8 +686,10 @@
       if (!info) {
         var n = parseInt(z, 10);
         var why = (n >= 90000 && n <= 93599) ? 'That ZIP code is in Southern California, outside this map.' : 'That ZIP code is not in the 48 Northern and Central California counties this map covers.';
+        track('search/zip-outside/' + z, 'ZIP outside the map · ' + z);
         return message('ZIP ' + z + ' not found', why);
       }
+      track('search/zip/' + z, 'ZIP search · ' + z);
       drawZip(z);
       showList({ kind: 'ZIP code area', title: 'ZIP ' + z, query: z, items: info.t, bbox: info.b, unit: 'of ZIP', unitLong: 'ZIP area',
         note: 'Approximate ZIP area (Census ZIP Code Tabulation Area).' + (info.cov < 0.98 ? ' Part of this ZIP lies outside the map’s counties.' : '') });
@@ -605,17 +704,20 @@
       var sugg = n.length >= 2 ? P.filter(function (p) { return normName(p[0]).indexOf(n) === 0; }).sort(rankPlace).slice(0, 8) : [];
       if (!sugg.length && n.length >= 4) sugg = P.filter(function (p) { return normName(p[0]).indexOf(n) > 0; }).sort(rankPlace).slice(0, 6);
       if (sugg.length) {
+        track('search/did-you-mean', 'City name not exact, choices shown');
         return message('Did you mean…', 'No city or community is named exactly “' + q + '”. Choose one:',
           h('div', { class: 'examples' }, sugg.map(function (p) {
             return h('button', { type: 'button', onclick: function () { $('q').value = p[0]; setUrlQuery(p[0]); showPlace(p, p[0], []); } },
               p[0] + ', ' + p[2] + ' County');
           })));
       }
+      track('search/not-found/city', 'City or community not found');
       return message('Not found', 'No city or community named “' + q + '” is in this map. Try a ZIP code or a full street address, such as 1950 Parkside Dr, Concord, CA.');
     });
   }
   function showPlace(p, q, others) {
     var kind = p[1] === 'cdp' ? 'Community (unincorporated)' : (p[1] === 'town' ? 'Town' : 'City');
+    track('search/city/' + slug(p[2]) + '/' + slug(p[0]), 'City search · ' + p[0] + ', ' + p[2] + ' County');
     showList({ kind: kind + ' · ' + p[2] + ' County', title: p[0], query: q || p[0], items: p[6], bbox: p[5], unit: 'of area', unitLong: 'place',
       note: 'Census tracts that overlap ' + p[0] + '.' + (others && others.length ? ' Also named ' + p[0] + ': ' + others.map(function (x) { return x[2] + ' County'; }).join(', ') + '.' : '') });
   }
@@ -629,13 +731,17 @@
       tractById.forEach(function (t) {
         if (!hit && t.bbox[0] <= ll[0] && t.bbox[2] >= ll[0] && t.bbox[1] <= ll[1] && t.bbox[3] >= ll[1] && contains(t.geom, ll[0], ll[1])) hit = t;
       });
-      if (!hit) { flyTo(ll, 12); return message('No tract here', 'That point is outside the map’s counties or on water.'); }
+      if (!hit) {
+        flyTo(ll, 12);
+        track('search/no-tract', 'Point outside the map or on water');
+        return message('No tract here', 'That point is outside the map’s counties or on water.');
+      }
       return showTract(hit.id, { address: o.label || (ll[1].toFixed(5) + ', ' + ll[0].toFixed(5)), addressNote: o.note || 'Coordinates you entered',
-        point: ll, radius: true, query: q });
+        point: ll, radius: true, query: q, ev: o.ev });
     });
   }
   function fallbackToPoint(q, hint) {
-    return searchPoint(hint.ll, q, { label: hint.label, note: hint.approx
+    return searchPoint(hint.ll, q, { label: hint.label, ev: hint.approx ? 'search/approx' : 'search/osm-fallback', note: hint.approx
       ? 'Approximate: the Census Bureau could not match this house number, so the map used the street location from OpenStreetMap.'
       : 'Located with OpenStreetMap data because the Census Bureau geocoder returned no match. Confirm in the FFIEC geocoder.' });
   }
@@ -645,6 +751,7 @@
       var m = (data && data.result && data.result.addressMatches) || [];
       if (!m.length) {
         if (hint && hint.ll) return fallbackToPoint(q, hint);
+        track('search/not-found/address', 'Address not matched by the Census geocoder');
         return message('Address not found', 'The U.S. Census Bureau could not match “' + q + '”. Add the city and ZIP code, check the spelling, or search by ZIP code.');
       }
       var a = m[0], ll = [a.coordinates.x, a.coordinates.y];
@@ -653,10 +760,12 @@
       placePin(ll);
       if (!gid || gid.slice(0, 2) !== '06' || !META.counties[gid.slice(2, 5)]) {
         flyTo(ll, 11);
+        track('search/outside/address', 'Address outside the map');
         return message('Outside coverage', a.matchedAddress + ' is outside this map, which covers 48 counties of Northern and Central California.');
       }
-      return showTract(gid, { address: a.matchedAddress, point: ll, radius: true, query: q });
+      return showTract(gid, { address: a.matchedAddress, point: ll, radius: true, query: q, ev: 'search/address' });
     }, function () {
+      track('error/census-geocoder', 'Census geocoder did not answer', true);
       if (hint && hint.ll) return fallbackToPoint(q, hint);
       message('Address service unavailable', 'The U.S. Census Bureau address service did not answer. Please try again in a moment, or search by ZIP code.');
     });
@@ -787,19 +896,20 @@
         renderSug(local.concat(remote), false);
       }, function (e) {
         if (seq !== SUG.seq || (e && e.name === 'AbortError')) return;
+        track('error/suggestions', 'Address suggestions did not load', true);
         if (local.length) renderSug(local, false); else hideSug();
       });
     });
   }
   function pickSug(it) {
     hideSug();
-    if (it.kind === 'zip') return search(it.zip);
-    if (it.kind === 'place') return search(it.place[0], { place: it.place });
+    if (it.kind === 'zip') return search(it.zip, null, 'picked-zip');
+    if (it.kind === 'place') return search(it.place[0], { place: it.place }, 'picked-city');
     var tail = it.sub ? ', ' + it.sub : '';
     var typedNum = ($('q').value.match(/^\s*(\d+[A-Za-z]?)\s+\S/) || [])[1];
-    if (it.kind === 'addr') return search(it.label + tail, { ll: it.ll, label: it.label + tail });
-    if (typedNum) return search(typedNum + ' ' + it.street + tail, { ll: it.ll, label: it.street + tail, approx: true });
-    return search(it.label + tail, { ll: it.ll, label: it.label + tail, street: true });
+    if (it.kind === 'addr') return search(it.label + tail, { ll: it.ll, label: it.label + tail }, 'picked-address');
+    if (typedNum) return search(typedNum + ' ' + it.street + tail, { ll: it.ll, label: it.street + tail, approx: true }, 'picked-street');
+    return search(it.label + tail, { ll: it.ll, label: it.label + tail, street: true }, 'picked-street');
   }
   function setupSuggest() {
     var input = $('q');
@@ -835,6 +945,7 @@
         row.classList.toggle('off', !visible[b]);
         row.setAttribute('aria-pressed', String(visible[b]));
         applyFilters();
+        track('tool/legend-filter', 'Legend color hidden or shown');
       });
       body.appendChild(row);
     });
@@ -848,7 +959,7 @@
       h('h3', { text: 'Find NACA areas' }),
       h('p', { text: 'Start typing a ZIP code, a city or a street address and pick it from the list. Green tracts are NACA Priority Areas, blue are Eligible Areas.' }),
       h('div', { class: 'examples' }, ['95814', 'Walnut Creek', '1950 Parkside Dr, Concord, CA'].map(function (x) {
-        return h('button', { type: 'button', onclick: function () { search(x); } }, x);
+        return h('button', { type: 'button', onclick: function () { search(x, null, 'example'); } }, x);
       }))));
   }
   function webglOK() {
@@ -859,23 +970,42 @@
   }
 
   function start() {
+    var tog = gcToggle();
+    if (!tog) gcPageview();
+    showVisits();
     buildLegend();
     setTopH();
     window.addEventListener('resize', setTopH);
     if (window.innerWidth < 700) { $('legend').classList.add('closed'); $('lg-head').setAttribute('aria-expanded', 'false'); }
-    $('search').addEventListener('submit', function (e) { e.preventDefault(); search($('q').value); });
+    $('search').addEventListener('submit', function (e) { e.preventDefault(); search($('q').value, null, 'typed'); });
     setupSuggest();
     $('panel-x').addEventListener('click', closePanel);
     $('about-btn').addEventListener('click', function () {
       var d = $('about');
       if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+      track('tool/about', 'About page opened');
     });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('panel').hidden && !$('about').open) closePanel(); });
+    document.addEventListener('click', function (e) {
+      var a = e.target && e.target.closest ? e.target.closest('a[href^="http"]') : null;
+      if (!a || a.host === location.host) return;
+      var site = a.hostname.replace(/^www\./, '');
+      track('out/' + site, 'Link opened: ' + site);
+    }, true);
+
+    var toggled = function (t) {
+      message(t === 'off' ? 'Visit counting is off' : 'Visit counting is on', t === 'off'
+        ? 'Visits from this browser are no longer counted. Open the same link again to count them again.'
+        : 'Visits from this browser are counted again.');
+    };
+    window.addEventListener('hashchange', function () { var t = gcToggle(); if (t) toggled(t); });   /* link opened on an open page */
 
     var q0 = new URLSearchParams(location.search).get('q');
-    if (q0) { $('q').value = q0; busy('Loading the map…'); } else welcome();
+    if (tog) toggled(tog);
+    else if (q0) { $('q').value = q0; busy('Loading the map…'); } else welcome();
 
     if (!window.maplibregl || !webglOK()) {
+      track('error/no-webgl', 'Browser cannot draw the map', true);
       message('Map cannot start', 'This browser cannot draw the map (WebGL is off or unavailable). Please open the page in Safari, Chrome or Edge.');
       return;
     }
@@ -906,7 +1036,7 @@
           fs.sort(function (a, b) { return (a.layer.id === 'tract-fill' ? 0 : 1) - (b.layer.id === 'tract-fill' ? 0 : 1); });
           var ll = [e.lngLat.lng, e.lngLat.lat];
           var mv = mainView;
-          showTract(fs[0].properties.id, { click: ll, eyebrow: 'Selected on the map', back: mv ? { label: mv.label, fn: mv.show } : null });
+          showTract(fs[0].properties.id, { click: ll, eyebrow: 'Selected on the map', ev: 'tap', back: mv ? { label: mv.label, fn: mv.show } : null });
         });
         map.on('mouseenter', 'tract-fill', function () { map.getCanvas().style.cursor = 'pointer'; });
         map.on('mouseleave', 'tract-fill', function () { map.getCanvas().style.cursor = ''; });
@@ -914,10 +1044,11 @@
         map.on('mouseleave', 'over-fill', function () { map.getCanvas().style.cursor = ''; });
         window.__ready = true;
         resolveReady();
-        if (q0) search(q0);
+        if (q0 && !tog) search(q0, null, 'link');
       });
     }).catch(function (e) {
       if (window.console) console.error(e);
+      track('error/map-data', 'Map data did not load', true);
       message('Map data did not load', 'Please check the connection and reload the page.');
     });
   }

@@ -139,9 +139,13 @@ check("first view (site files) under 1.5 MB compressed", gz_kb < 1536, f"{raw_kb
 html = open(os.path.join(SITE, "index.html"), encoding="utf-8").read()
 js = open(os.path.join(SITE, "app.js"), encoding="utf-8").read()
 hosts = sorted(set(__import__("re").findall(r"https://([a-z0-9.\-]+)/", js)))
-check("the app talks only to the street map, address suggestions and the Census geocoder", set(hosts) <= {"tiles.openfreemap.org", "tile.openstreetmap.org",
-      "geocoding.geo.census.gov", "photon.komoot.io", "www.naca.com", "geomap.ffiec.gov", "www.openstreetmap.org"}, f"hosts in app.js: {hosts}")
-check("no analytics, cookies or storage", not any(k in js.lower() for k in ("document.cookie", "localstorage", "gtag", "analytics")))
+check("the app talks only to the street map, address suggestions, the Census geocoder and the visit counter", set(hosts) <= {"tiles.openfreemap.org",
+      "tile.openstreetmap.org", "geocoding.geo.census.gov", "photon.komoot.io", "www.naca.com", "geomap.ffiec.gov", "www.openstreetmap.org",
+      "nacamap.goatcounter.com"}, f"hosts in app.js: {hosts}")
+low = js.lower()
+check("no cookies, no third-party analytics script; storage only for the owner's opt-out switch",
+      "document.cookie" not in low and not any(k in low for k in ("gtag", "google-analytics", "googletagmanager", "gc.zgo.at"))
+      and all("'skipgc'" in line for line in js.splitlines() if "localstorage." in line.lower()))
 total = sum(os.path.getsize(p) for p in glob.glob(os.path.join(SITE, "**", "*"), recursive=True) if os.path.isfile(p))
 print(f"   site total {total / 1e6:.1f} MB in {sum(1 for p in glob.glob(os.path.join(SITE, '**', '*'), recursive=True) if os.path.isfile(p))} files")
 print("\nRESULT:", "ALL CHECKS PASSED" if not fails else f"{len(fails)} FAILED: {fails}")

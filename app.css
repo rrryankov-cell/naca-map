@@ -119,6 +119,7 @@ dl.facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; font-varian
 .lg-row.off .lg-tx b { text-decoration: line-through; }
 #lg-foot { padding: 4px 12px 9px; font-size: 11px; line-height: 1.4; color: var(--muted); }
 .wm { display: block; margin-top: 4px; font-size: 10px; letter-spacing: 0.04em; color: #9ca3af; }
+.visits::before { content: " · "; }
 @media (max-width: 699px) {
   #legend { left: calc(10px + env(safe-area-inset-left)); top: calc(var(--topH) + 20px + env(safe-area-inset-top)); bottom: auto; width: 254px; }
   #lg-head { font-size: 10.5px; padding: 8px 10px 5px; }
