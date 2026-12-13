@@ -284,7 +284,8 @@ for c in NORCAL:
     sizes[c] = write_json(os.path.join(OUT, "county", f"{c}.json"), rows)
     cu = shapely.union_all([over_w[g] for g in cg]) if cg else None
     county_meta[c] = {"name": county_name[c], "n": len([g for g in ff_nc if g[2:5] == c]),
-                      "bbox": bbox4(shapely.union_all([land_w[g] for g in cg])) if cg else None}
+                      "bbox": bbox4(shapely.union_all([land_w[g] for g in cg])) if cg else None,
+                      "m": next((f["msa"] for g, f in ff_nc.items() if g[2:5] == c), "")}   # FFIEC MSA/MD code
 log("county files:", len(sizes), f"total {sum(sizes.values()) / 1e6:.2f} MB, largest",
     max(sizes, key=sizes.get), f"{max(sizes.values()) / 1e6:.2f} MB")
 

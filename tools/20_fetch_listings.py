@@ -37,7 +37,9 @@ DEFAULT_CAP = 45
 PERIOD_START_DAY = 13                      # RentCast renews on the 12th (Pacific evening); count from 00:00 UTC on the 13th
 MIN_HOURS = 20                             # never fetch more often than this, even with spare budget
 FIELDS = ["lon", "lat", "price", "beds", "baths", "sqft", "lot", "year", "type", "hoa", "listed", "dom",
-          "kind", "address", "office", "tract", "band", "pct"]
+          "kind", "address", "office", "tract", "band", "pct",
+          "id", "city", "zip", "status", "seen"]          # added Dec 2026; the app reads fields by name
+MIN_KEEP_SHARE = 0.4                       # a refresh with fewer than 40% of the previous homes is treated as a failure
 
 
 class FetchError(Exception):
@@ -221,7 +223,9 @@ def to_row(x, tracts):
             num(x.get("lotSize")), num(x.get("yearBuilt")), x.get("propertyType") or "",
             num((x.get("hoa") or {}).get("fee")), (x.get("listedDate") or "")[:10], num(x.get("daysOnMarket")),
             "" if kind == "Standard" else kind, addr, ((x.get("listingOffice") or {}).get("name") or "").strip(),
-            gid, band, pct]
+            gid, band, pct,
+            x.get("id") or "", (x.get("city") or "").strip(), (x.get("zipCode") or "").strip(),
+            x.get("status") or "", (x.get("lastSeenDate") or "")[:10]]
 
 
 def fetch_all(key, cap, usage, opener, sleep=time.sleep):
@@ -320,6 +324,15 @@ def main(argv, env=None, opener=urllib.request.urlopen, now=None, sleep=time.sle
         seen.add(k)
         rows.append(r)
     rows.sort(key=lambda r: (r[13].lower(), r[2]))
+    prev = load_json(out_path, {})
+    prev_n = len(prev.get("rows") or [])
+    if not rows or (prev_n >= 100 and len(rows) < prev_n * MIN_KEEP_SHARE):
+        why = (f"RentCast returned {len(rows)} homes (the last snapshot had {prev_n}); "
+               "kept the last snapshot instead of publishing an apparently empty market")
+        usage["last_error"] = f"{stamp} {why}"
+        write_json(usage_path, usage)
+        print("Listings were not updated:", why)
+        return 1
     write_json(out_path, {
         "v": 1, "updated": stamp, "source": "RentCast",
         "area": {"label": f"within {RADIUS_MI} miles of {CENTER_LABEL}", "center": [CENTER[1], CENTER[0]], "radius_mi": RADIUS_MI},

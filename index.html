@@ -17,7 +17,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<link rel="stylesheet" href="app.css?v=20261212c">
+<link rel="stylesheet" href="app.css?v=20261212d">
 </head>
 <body>
 <div id="map" role="region" aria-label="Map of census tracts colored by NACA area"></div>
@@ -33,7 +33,7 @@
       </button>
       <ul id="sug" role="listbox" aria-label="Suggestions" hidden></ul>
     </form>
-    <div class="brand"><b>NACA Tract Map</b><span>Northern California</span><span class="sp"></span><button id="about-btn" class="linkbtn" type="button">About</button></div>
+    <div class="brand"><b>NACA Tract Map</b><span class="region">Northern California</span><span class="sp"></span><button id="homes-btn" class="pillbtn" type="button" hidden>Homes</button><button id="about-btn" class="linkbtn" type="button">About</button></div>
   </header>
   <section id="panel" class="panel" hidden aria-live="polite">
     <button id="panel-x" class="x" type="button" aria-label="Close and clear the search">&times;</button>
@@ -51,7 +51,7 @@
   <form method="dialog" class="about-x"><button class="x" aria-label="Close">&times;</button></form>
   <div class="about-body">
     <h2 id="about-h">About this map</h2>
-    <p>This free map shows every census tract in 48 counties of Northern and Central California, colored by how NACA treats the area. Search a ZIP code, a city or a street address, or tap any tract. Around Concord and Clayton, zoom in to see homes for sale: tap a house for its details, and tap it again to open it on Zillow.</p>
+    <p>This free map shows every census tract in 48 counties of Northern and Central California, colored by how NACA treats the area. Search a ZIP code, a city or a street address, or tap any tract. Around Concord and Clayton, it also shows homes for sale: tap a house for its details, and tap it again to open it on Zillow.</p>
 
     <h3>What the colors mean</h3>
     <ul class="about-bands">
@@ -61,6 +61,11 @@
       <li><span class="sw" style="--c:#f5871f"></span><span><b>No income data</b>: the FFIEC publishes no income figure for the tract (often a park, airport, campus or prison). Members at or below 120% of the area median can still buy here.</span></li>
     </ul>
     <p class="small">The percentage is the FFIEC's <i>Tract Median Family Income %</i>: the tract's median family income as a percentage of the median for its metro area. The rules above follow NACA's <a href="https://www.naca.com/wp-content/uploads/2025/09/Qualification-Workbook-26.6-052726.pdf" target="_blank" rel="noopener">Qualification Workbook, version 26.6</a> (pages 24–25 and 31–32, checked December 12, 2026) and <a href="https://www.naca.com/area-eligibility/" target="_blank" rel="noopener">naca.com/area-eligibility</a>. NACA also compares your household income with the area median: at or below 120%, you can buy anywhere in the metro area; above 120%, only in green and blue tracts. The 120% is an income limit, not a tract color. Your NACA counselor confirms both.</p>
+
+    <h3>Homes for sale and filters</h3>
+    <p class="small">Tap <b>Homes</b> at the top to list the homes for sale and filter them by type, bedrooms, bathrooms, price, city, tract color, distance from a center you choose, HOA, garage, pool and size. Every filter starts open, so nothing is hidden until you choose it. The same filters drive the houses on the map, the list and the homes shown on tract cards.</p>
+    <p class="small">The listing data has no garage or pool details, and HOA fees are often missing. When a filter depends on a detail that isn't known, the home is marked <i>needs a check</i> (an amber house) instead of being counted as a match. You can record what you find on each home's card, choose <i>Confirmed only</i> to hide homes that still need a check, and save searches with your own names.</p>
+    <p class="small">On a tract card you can also choose your household income range compared with the area median (not entered unless you choose it). The card then says whether NACA can be used in that tract at that income, and at which rate. This isn't a loan approval.</p>
 
     <h3>Important</h3>
     <p>This is an unofficial tool, not affiliated with NACA or the FFIEC. Before signing a purchase contract, confirm the property's census tract in the <a href="https://geomap.ffiec.gov/ffiecgeomap/" target="_blank" rel="noopener">FFIEC geocoder</a> and with your NACA counselor.</p>
@@ -78,7 +83,8 @@
 
     <h3>Privacy</h3>
     <p class="small">As you type an address, the text is sent to Photon, a free OpenStreetMap search service run by Komoot, to suggest matches. The address you search is sent to the U.S. Census Bureau's public geocoder to find its census tract.</p>
-    <p class="small">Visits are counted with GoatCounter, a privacy-friendly visit counter. It receives the site that linked you here (if any), the county, city or ZIP code of each search with the kind of result, and which buttons are used. It never receives the text you type, an address or coordinates. The site sets no cookies and does not follow you to other sites. Opening a home on Zillow or Redfin takes you to their site.</p>
+    <p class="small">Your filters, saved searches, center point, income range and home checks are stored only in this browser (local storage). They are never sent anywhere, including to the visit counter, and nobody else sees them. "Use my location" asks your browser for your position once and keeps it on this device. Links you copy contain your filters, and your center point only if you choose to include it (rounded to about 100 meters); they never contain your income range or notes.</p>
+    <p class="small">Visits are counted with GoatCounter, a privacy-friendly visit counter. It receives the site that linked you here (if any), the county, city or ZIP code of each search with the kind of result, and which buttons and filters are used, without the values you choose. It never receives the text you type, an address, coordinates, your filters or your income range. The site sets no cookies and does not follow you to other sites. Opening a home on Zillow or Redfin takes you to their site.</p>
     <p class="wm">Created by Ilya Yankov<span class="visits" data-visits hidden></span></p>
     <form method="dialog" class="about-done"><button type="submit">Close</button></form>
   </div>
@@ -86,6 +92,6 @@
 
 <noscript><div class="noscript">This map needs JavaScript.</div></noscript>
 <script src="vendor/maplibre-gl.js"></script>
-<script src="app.js?v=20261212c"></script>
+<script src="app.js?v=20261212d"></script>
 </body>
 </html>

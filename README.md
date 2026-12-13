@@ -53,8 +53,12 @@ leaves the page:
   `band/<name>`, and how the search started, `input/<typed|picked-...|link|example>`. Tools: `tool/radius-6mi`,
   `tool/copy-link`, `tool/about`, `map/tap-tract/<county>`. Links out: `out/<site>`. Problems: `search/not-found/...`,
   `search/outside/address`, `error/<what>`.
+- home features, by name only: `homes/list`, `homes/filters`, `filter/<beds|price|city|hoa|...>` (which filter was used,
+  never its value), `homes/sort-<key>`, `homes/view-<confirmed|verify>`, `search/save`, `search/load`, `search/reset`,
+  `search/copy-link`, `search/opened-filter-link`, `center/<gps|address|map>`, `income/set`, `homes/check`.
 
-Search text, addresses, coordinates, tract numbers and the page's `?q=` link are never sent. Nothing is counted on
+Search text, addresses, coordinates, tract numbers, the page's `?q=` link, filter values, centers, income ranges,
+saved-search names and notes are never sent. Nothing is counted on
 `localhost`. The visit count in the legend and on the About page comes from GoatCounter's public counter and stays
 hidden until "Allow adding visitor counts on your website" is on in GoatCounter's settings. To stop counting your own
 visits in a browser, open the site once with `#toggle-goatcounter` at the end of the address; open it again to undo.
@@ -76,7 +80,43 @@ to a Redfin search). Tract cards list the homes for sale in that tract.
   500 listings. `data/listings-usage.json` records the period's count. To fetch now, run the workflow by hand
   (Actions > Update homes for sale > Run workflow); the cap still applies.
 - Key: the repository secret `RENTCAST_API_KEY`. It is used only inside the workflow and never committed or printed.
+- Fields: `lon, lat, price, beds, baths, sqft, lot, year, type, hoa, listed, dom, kind, address, office, tract, band,
+  pct`, plus (from December 2026) `id, city, zip, status, seen` (RentCast's listing id, city, ZIP, status and
+  last-seen date). The app reads fields by name, so older files still work.
+- A refresh that comes back empty, or with fewer than 40% of the previous homes, is treated as a failure: the last
+  snapshot stays published and `last_error` in `data/listings-usage.json` says why.
+- RentCast's sale listings have no garage, pool, pending or contingent information (status is only active or
+  inactive), and HOA fees are often missing. The app treats those as unknown, never as a match.
 - To change the area, edit `CENTER`, `CENTER_LABEL` and `RADIUS_MI` at the top of `tools/20_fetch_listings.py`.
+
+## Home filters (for every visitor)
+
+**Homes** in the top bar opens the list of homes for sale. Every filter starts open, so a new visitor sees every
+listed home. One evaluation in `app.js` (`evalHome`) drives the houses on the map, the price labels, the selected
+marker, the list, the tract cards and every count.
+
+- Filters: home type, bedrooms, bathrooms, highest price (with "also show homes above this price", labeled), city,
+  tract color, distance from a center the visitor chooses (6, 10 or any miles; measured from each home's own
+  coordinates, inclusive), HOA, enclosed garage spaces, pool, smallest lot and smallest home.
+- Each enabled requirement is pass, fail or unknown. A known failure hides the home. Unknowns mark it "needs a check"
+  (amber house). Two views: include those homes, marked, or "Confirmed only". When nothing is confirmed, the list
+  says how many candidates need which details checked.
+- On each home's card a visitor can record what they checked (garage spaces, pool, HOA, yard, notes, a link). These
+  checks are used only by that visitor's filters.
+- Saved searches: save, rename, load, update and delete; "Reset filters" returns to the open defaults; "Clear
+  everything saved on this device" removes saved searches, filters, center, income ranges and checks.
+- Center: "Use my location", a searched address ("Use as home-search center" on its card) or a tap on the map.
+- Income range on tract cards: not entered by default; saved per FFIEC metro area and data year (for example
+  `36084:2026`), so a range entered for one area never applies in another. It shows whether NACA can be used in that
+  tract and at which rate (Workbook 26.6 rule), and is never a loan approval.
+- Storage: browser `localStorage` only, keys `nacamap.filter.v1`, `nacamap.saved.v1`, `nacamap.center.v1`,
+  `nacamap.income.v1` and `nacamap.checks.v1` (separate from the visit-count opt-out key `skipgc`). Nothing is sent to
+  any server or written to the shared listing file.
+- Links: "Copy link to these filters" gives, for example, `?homes=1&type=sf&beds=3&baths=1.5&max=650000&over=1`
+  `&city=antioch,pittsburg&tract=g,b&dist=6&hoa=none&pool=none&garage=1&lot=5000&sqft=1400&view=confirmed&sort=new` (only the filters that
+  are set). The center is added as `&c=lon,lat`, rounded to about 100 m, only if the visitor chooses it; income
+  ranges and notes are never in links. A link's filters apply to that visit without overwriting the visitor's own
+  saved filters or searches. Tract colors in links: `g` green, `b` blue, `x` gray, `n` no data.
 
 ## Data sources
 
