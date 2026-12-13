@@ -156,13 +156,14 @@ def decide(usage, now, cap, force):
     est = max(1, int(usage.get("last_pages") or 3))
     if remaining < est:
         return False, f"budget nearly used ({usage['requests']} of {cap} requests in the billing period that began {period})", usage
-    last = parse_time(usage.get("last_fetch"))
+    tries = [t for t in (parse_time(usage.get("last_fetch")), parse_time(usage.get("last_attempt"))) if t]
+    last = max(tries) if tries else None             # a failed attempt waits as long as a successful fetch
     if not force and last:
         hours = (now - last).total_seconds() / 3600
         days_left = (end - now).total_seconds() / 86400
         interval = max(MIN_HOURS, 24 * days_left / max(1, remaining // est))
         if hours < interval - 2:
-            return False, f"last fetch {hours:.0f} hours ago; the budget allows one about every {interval:.0f} hours", usage
+            return False, f"last try {hours:.0f} hours ago; the budget allows one about every {interval:.0f} hours", usage
     return True, "", usage
 
 
@@ -308,6 +309,7 @@ def main(argv, env=None, opener=urllib.request.urlopen, now=None, sleep=time.sle
         raw, pages = fetch_all(key, cap, usage, opener, sleep)
     except FetchError as e:
         usage["last_error"] = f"{stamp} {e}"
+        usage["last_attempt"] = stamp
         write_json(usage_path, usage)
         print("Listings were not updated:", e)
         print(f"Requests used this billing period (began {usage['period']}): {usage['requests']} of {cap}")
@@ -330,6 +332,7 @@ def main(argv, env=None, opener=urllib.request.urlopen, now=None, sleep=time.sle
         why = (f"RentCast returned {len(rows)} homes (the last snapshot had {prev_n}); "
                "kept the last snapshot instead of publishing an apparently empty market")
         usage["last_error"] = f"{stamp} {why}"
+        usage["last_attempt"] = stamp
         write_json(usage_path, usage)
         print("Listings were not updated:", why)
         return 1
@@ -337,7 +340,7 @@ def main(argv, env=None, opener=urllib.request.urlopen, now=None, sleep=time.sle
         "v": 1, "updated": stamp, "source": "RentCast",
         "area": {"label": f"within {RADIUS_MI} miles of {CENTER_LABEL}", "center": [CENTER[1], CENTER[0]], "radius_mi": RADIUS_MI},
         "fields": FIELDS, "rows": rows})
-    usage.update(last_fetch=stamp, last_pages=pages, last_count=len(rows), last_error=None)
+    usage.update(last_fetch=stamp, last_attempt=stamp, last_pages=pages, last_count=len(rows), last_error=None)
     write_json(usage_path, usage)
     in_tract = sum(1 for r in rows if r[15])
     print(f"Saved {len(rows)} homes for sale ({in_tract} matched to a census tract) from {len(raw)} RentCast "

@@ -151,7 +151,7 @@ check("no cookies, no third-party analytics script; browser storage only for the
       "document.cookie" not in low and not any(k in low for k in ("gtag", "google-analytics", "googletagmanager", "gc.zgo.at"))
       and all("'skipgc'" in line or re.search(r"localStorage\.(getItem|setItem|removeItem)\(k[,)]", line)
               for line in js.splitlines() if "localstorage." in line.lower())
-      and sorted(ls_keys) == ["nacamap.center.v1", "nacamap.checks.v1", "nacamap.filter.v1", "nacamap.income.v1", "nacamap.saved.v1"]
+      and sorted(ls_keys) == ["nacamap.center.v1", "nacamap.checks.v1", "nacamap.filter.v1", "nacamap.income.v1", "nacamap.links.v1", "nacamap.saved.v1"]
       and all(c.startswith("LS.") for c in re.findall(r"\bls(?:Get|Set)\(([^,)]+)", js) if c not in ("k",)),
       sorted(ls_keys))
 total = sum(os.path.getsize(p) for p in glob.glob(os.path.join(SITE, "**", "*"), recursive=True) if os.path.isfile(p))

@@ -17,7 +17,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<link rel="stylesheet" href="app.css?v=20261212d">
+<link rel="stylesheet" href="app.css?v=20261213a">
 </head>
 <body>
 <div id="map" role="region" aria-label="Map of census tracts colored by NACA area"></div>
@@ -60,15 +60,17 @@
       <li><span class="sw" style="--c:#9aa0a6"></span><span><b>Above 100%</b>: members whose household income is at or below 120% of the area median can buy here (Priority Rate at or below 100%; NACA's standard rate above 100% through 120%). Above 120%, NACA can't be used here.</span></li>
       <li><span class="sw" style="--c:#f5871f"></span><span><b>No income data</b>: the FFIEC publishes no income figure for the tract (often a park, airport, campus or prison). Members at or below 120% of the area median can still buy here.</span></li>
     </ul>
-    <p class="small">The percentage is the FFIEC's <i>Tract Median Family Income %</i>: the tract's median family income as a percentage of the median for its metro area. The rules above follow NACA's <a href="https://www.naca.com/wp-content/uploads/2025/09/Qualification-Workbook-26.6-052726.pdf" target="_blank" rel="noopener">Qualification Workbook, version 26.6</a> (pages 24–25 and 31–32, checked December 12, 2026) and <a href="https://www.naca.com/area-eligibility/" target="_blank" rel="noopener">naca.com/area-eligibility</a>. NACA also compares your household income with the area median: at or below 120%, you can buy anywhere in the metro area; above 120%, only in green and blue tracts. The 120% is an income limit, not a tract color. Your NACA counselor confirms both.</p>
+    <p class="small">The percentage is the FFIEC's <i>Tract Median Family Income %</i>: the tract's median family income as a percentage of the median for its metro area. The rules come from NACA's <a href="https://www.naca.com/wp-content/uploads/2025/09/Qualification-Workbook-26.6-052726.pdf" target="_blank" rel="noopener">Qualification Workbook, version 26.6</a> (printed pages 22, 24–25 and 31–32; checked December 12, 2026): with household income at or below 120% of the area median you can buy anywhere in the metro area; above 120%, only in tracts at or below 100% (green and blue). The 120% is an income limit, not a tract color. The workbook's rate chart (page 25) has no row for income above 100% through 120% in a tract above 100%; its text allows that purchase and gives the Priority Rate only at or below 100% or in Priority Areas, so the map shows NACA's standard rate there. Your NACA counselor confirms your income and rate. NACA's <a href="https://www.naca.com/area-eligibility/" target="_blank" rel="noopener">area eligibility page</a> explains Priority Members (household income at or below the area median) and asks you to confirm each address in the FFIEC geocoder before signing a contract.</p>
 
     <h3>Homes for sale and filters</h3>
     <p class="small">Tap <b>Homes</b> at the top to list the homes for sale and filter them by type, bedrooms, bathrooms, price, city, tract color, distance from a center you choose, HOA, garage, pool and size. Every filter starts open, so nothing is hidden until you choose it. The same filters drive the houses on the map, the list and the homes shown on tract cards.</p>
-    <p class="small">The listing data has no garage or pool details, and HOA fees are often missing. When a filter depends on a detail that isn't known, the home is marked <i>needs a check</i> (an amber house) instead of being counted as a match. You can record what you find on each home's card, choose <i>Confirmed only</i> to hide homes that still need a check, and save searches with your own names.</p>
+    <p class="small">The listing data has no garage or pool details, and HOA fees are often missing. When a filter depends on a detail that isn't known, the home is marked <i>needs a check</i> (an amber house) instead of being counted as a match. You can record what you find on each home's card (including that a home is pending or sold, which hides it), choose <i>Confirmed only</i> to hide homes that still need a check, and save searches with your own names. Saved searches can be backed up and restored.</p>
+    <p class="small">A link with filters applies them to that visit only; "Keep as my filters" saves them. Once you have kept or turned down a link's filters, opening the same link again (for example from a Home Screen icon) shows your own filters, with a button to use the link's.</p>
     <p class="small">On a tract card you can also choose your household income range compared with the area median (not entered unless you choose it). The card then says whether NACA can be used in that tract at that income, and at which rate. This isn't a loan approval.</p>
 
     <h3>Important</h3>
     <p>This is an unofficial tool, not affiliated with NACA or the FFIEC. Before signing a purchase contract, confirm the property's census tract in the <a href="https://geomap.ffiec.gov/ffiecgeomap/" target="_blank" rel="noopener">FFIEC geocoder</a> and with your NACA counselor.</p>
+    <p class="small">The FFIEC recalculates tract incomes every five years, and its 2027 data may change some tract colors. Recheck an address in the FFIEC geocoder close to signing.</p>
 
     <h3>Data</h3>
     <ul class="small">
@@ -82,9 +84,10 @@
     </ul>
 
     <h3>Privacy</h3>
-    <p class="small">As you type an address, the text is sent to Photon, a free OpenStreetMap search service run by Komoot, to suggest matches. The address you search is sent to the U.S. Census Bureau's public geocoder to find its census tract.</p>
-    <p class="small">Your filters, saved searches, center point, income range and home checks are stored only in this browser (local storage). They are never sent anywhere, including to the visit counter, and nobody else sees them. "Use my location" asks your browser for your position once and keeps it on this device. Links you copy contain your filters, and your center point only if you choose to include it (rounded to about 100 meters); they never contain your income range or notes.</p>
-    <p class="small">Visits are counted with GoatCounter, a privacy-friendly visit counter. It receives the site that linked you here (if any), the county, city or ZIP code of each search with the kind of result, and which buttons and filters are used, without the values you choose. It never receives the text you type, an address, coordinates, your filters or your income range. The site sets no cookies and does not follow you to other sites. Opening a home on Zillow or Redfin takes you to their site.</p>
+    <p class="small">As you type an address, the text and the general area the map is showing (rounded to about 10 km) are sent to Photon, a free OpenStreetMap search service run by Komoot, to suggest matches. The address you search is sent to the U.S. Census Bureau's public geocoder to find its census tract.</p>
+    <p class="small">Your filters, saved searches, center point, income range and home checks are stored only in this browser (local storage) and are never sent anywhere, including to the visit counter. Safari can erase them after about a week of using Safari without opening this map, and a Home Screen icon keeps its own copy, so use the backup in Saved searches. "Use my location" asks your browser for your position once and keeps it on this device.</p>
+    <p class="small">Settings inside a link travel with it. Links you copy contain your filters, and your center point only if you choose to include it (rounded to about 100 meters); never your income range or notes. When a link is opened, GitHub, which hosts this site, receives its settings as part of the page address.</p>
+    <p class="small">Visits are counted with GoatCounter, a privacy-friendly visit counter. It receives the site that linked you here (if any), the county, city or ZIP code of each search with the kind of result, and which buttons and filters are used, without the values you choose. It never receives the text you type, an address, coordinates, your filters or your income range. GoatCounter's public counter lets anyone look up how many times each of these events happened (for example, how often a ZIP code was searched), never who did it. The site sets no cookies and does not follow you to other sites. Opening a home on Zillow or Redfin takes you to their site.</p>
     <p class="wm">Created by Ilya Yankov<span class="visits" data-visits hidden></span></p>
     <form method="dialog" class="about-done"><button type="submit">Close</button></form>
   </div>
@@ -92,6 +95,6 @@
 
 <noscript><div class="noscript">This map needs JavaScript.</div></noscript>
 <script src="vendor/maplibre-gl.js"></script>
-<script src="app.js?v=20261212d"></script>
+<script src="app.js?v=20261213a"></script>
 </body>
 </html>

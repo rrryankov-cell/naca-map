@@ -43,5 +43,13 @@ jobs:
           for f in data/listings.json data/listings-usage.json; do [ -f "$f" ] && git add "$f"; done
           if git diff --cached --quiet; then echo "Nothing new to save."; echo "changed=no" >> "$GITHUB_OUTPUT"; exit 0; fi
           git commit -m "Update homes for sale"
-          git push
-          echo "changed=yes" >> "$GITHUB_OUTPUT"
+          # If main moved during the run (for example a site update), replay this commit on top and push again,
+          # so the requests already spent are never lost. Only this workflow writes these two files.
+          for i in 1 2 3; do
+            if git push; then echo "changed=yes" >> "$GITHUB_OUTPUT"; exit 0; fi
+            echo "Push rejected; updating from main and trying again ($i of 3)."
+            sleep $((i * 5))
+            git pull --rebase -X theirs origin main || { git rebase --abort; exit 1; }
+          done
+          echo "Could not save the listings after 3 tries."
+          exit 1

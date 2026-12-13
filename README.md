@@ -16,10 +16,15 @@ it means under NACA's rules.
 | Gray | above 100% | — | Members at or below 120% of the area median can buy here (Priority Rate at or below 100%, standard rate above 100% through 120%); above 120%, NACA can't be used here |
 | Orange | missing | — | The FFIEC publishes no income figure for the tract; members at or below 120% of the area median can still buy here |
 
-Rules follow NACA's Qualification Workbook, version 26.6, pages 24–25 and 31–32 (checked December 12, 2026):
+Rules come from NACA's Qualification Workbook, version 26.6, printed pages 22, 24–25 and 31–32 (checked December 12, 2026):
 https://www.naca.com/wp-content/uploads/2025/09/Qualification-Workbook-26.6-052726.pdf
-and https://www.naca.com/area-eligibility/. Household income at or below 120% of the area median can buy in any tract;
-above 120%, only in green and blue tracts. The 120% is an income limit, not a tract color.
+Household income at or below 120% of the area median can buy in any tract of the metro area; above 120%, only in
+green and blue tracts. The 120% is an income limit, not a tract color. The workbook's rate chart (page 25) has no row
+for income above 100% through 120% in a tract above 100%; its text allows the purchase and gives the Priority Rate only
+at or below 100% or in Priority Areas, so the map shows the standard rate there and asks the visitor to confirm it.
+NACA's area eligibility page (https://www.naca.com/area-eligibility/) defines Priority Members (income at or below the
+area median) and tells members to confirm each address in the FFIEC geocoder; it does not state the 80/100/120% limits.
+The FFIEC recalculates tract incomes every five years; rebuild the map when its 2027 file is released.
 This is an unofficial tool, not affiliated with NACA or the FFIEC. Confirm any property's census tract in the
 FFIEC geocoder (https://geomap.ffiec.gov/ffiecgeomap/) and with a NACA counselor before signing a purchase contract.
 
@@ -37,7 +42,8 @@ Plain static files, no server code, no accounts, no cookies. Visits are counted 
 
 Street map tiles come from OpenFreeMap (free, no key). If it cannot be reached, the page falls back to
 OpenStreetMap's standard tiles. As you type, address suggestions come from Photon (Komoot's free OpenStreetMap
-search service), and cities and ZIP codes are suggested from the site's own data. The address you pick is located
+search service, which receives the typed text and the map's general area rounded to about 10 km), and cities and ZIP
+codes are suggested from the site's own data. The address you pick is located
 by the U.S. Census Bureau's public geocoder, which also returns the census tract; if the Census Bureau has no match,
 the map uses the suggestion's OpenStreetMap location and says so.
 
@@ -58,7 +64,9 @@ leaves the page:
   `search/copy-link`, `search/opened-filter-link`, `center/<gps|address|map>`, `income/set`, `homes/check`.
 
 Search text, addresses, coordinates, tract numbers, the page's `?q=` link, filter values, centers, income ranges,
-saved-search names and notes are never sent. Nothing is counted on
+saved-search names and notes are never sent. GoatCounter's public counter answers for any event name (for example
+`/counter/search%2Fzip%2F94521.json`), so these counts are public; turn off "Allow adding visitor counts" in the
+GoatCounter settings to make them private (the visit count on the site then disappears). Nothing is counted on
 `localhost`. The visit count in the legend and on the About page comes from GoatCounter's public counter and stays
 hidden until "Allow adding visitor counts on your website" is on in GoatCounter's settings. To stop counting your own
 visits in a browser, open the site once with `#toggle-goatcounter` at the end of the address; open it again to undo.
@@ -67,7 +75,8 @@ shortcut's address and switches counting off on every launch; `?counting=on` swi
 
 ## Homes for sale
 
-Around Concord and Clayton the map shows homes for sale: house icons appear from zoom 12, prices from zoom 14.
+Around Concord and Clayton the map shows homes for sale: small dots when zoomed out (from zoom 7.5), house icons from
+zoom 12 (from zoom 9 when 250 or fewer homes match the filters) and prices from zoom 14 (12.5 when 80 or fewer match).
 The first tap on a house shows its summary, and a second tap opens it on Zillow (the card also links to Zillow and
 to a Redfin search). Tract cards list the homes for sale in that tract.
 
@@ -110,13 +119,22 @@ marker, the list, the tract cards and every count.
   `36084:2026`), so a range entered for one area never applies in another. It shows whether NACA can be used in that
   tract and at which rate (Workbook 26.6 rule), and is never a loan approval.
 - Storage: browser `localStorage` only, keys `nacamap.filter.v1`, `nacamap.saved.v1`, `nacamap.center.v1`,
-  `nacamap.income.v1` and `nacamap.checks.v1` (separate from the visit-count opt-out key `skipgc`). Nothing is sent to
-  any server or written to the shared listing file.
+  `nacamap.income.v1`, `nacamap.checks.v1` and `nacamap.links.v1` (links already kept or turned down), separate from
+  the visit-count opt-out key `skipgc`. Nothing is sent to any server or written to the shared listing file. Safari can
+  erase site storage after about a week of Safari use without a visit, and a Home Screen icon keeps its own copy, so
+  Saved searches offers "Copy backup", "Download backup file" and "Restore from a backup" (paste or file; restoring adds
+  saved searches and checks, a newer check wins, and takes the backup's filters, center and income ranges).
+- Checks are kept under RentCast's listing id (`id:<id>`) once the feed has one, found by address before that. A
+  visitor can mark a home pending or sold; such homes are hidden unless the list's "Show them" is used.
 - Links: "Copy link to these filters" gives, for example, `?homes=1&type=sf&beds=3&baths=1.5&max=650000&over=1`
   `&city=antioch,pittsburg&tract=g,b&dist=6&hoa=none&pool=none&garage=1&lot=5000&sqft=1400&view=confirmed&sort=new` (only the filters that
   are set). The center is added as `&c=lon,lat`, rounded to about 100 m, only if the visitor chooses it; income
-  ranges and notes are never in links. A link's filters apply to that visit without overwriting the visitor's own
-  saved filters or searches. Tract colors in links: `g` green, `b` blue, `x` gray, `n` no data.
+  ranges and notes are never in links. Tract colors in links: `g` green, `b` blue, `x` gray, `n` no data.
+- A link's filters apply to that visit only, with "Keep as my filters" and "Use my own filters". Changes during the
+  visit stay in the address (so a reload or "Add to Home Screen" keeps them) and never overwrite the visitor's own
+  filters. A link the device already kept or turned down is not applied again: the visitor's own filters show, with a
+  one-time note offering the link's. The address always keeps `?counting=` and a link's settings, whatever is tapped.
+- Whatever is in a link travels with it: GitHub Pages receives a link's settings as part of the page address.
 
 ## Data sources
 

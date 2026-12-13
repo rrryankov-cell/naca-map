@@ -19,6 +19,7 @@
     homesZoom: 12,
     homesPriceZoom: 14,
     nacaUrl: 'https://www.naca.com/area-eligibility/',
+    workbookUrl: 'https://www.naca.com/wp-content/uploads/2025/09/Qualification-Workbook-26.6-052726.pdf',   /* NACA Qualification Workbook 26.6 */
     ffiecUrl: 'https://geomap.ffiec.gov/ffiecgeomap/',
     statsUrl: 'https://nacamap.goatcounter.com/count',
     counterUrl: 'https://nacamap.goatcounter.com/counter/'
@@ -134,8 +135,15 @@
       return true;
     });
   }
-  function setUrlQuery(q) {
-    try { history.replaceState(null, '', location.pathname + (q ? '?q=' + encodeURIComponent(q) : '')); } catch (e) { /* ignore */ }
+  function setUrlQuery(q) { CUR_Q = q || ''; syncUrl(); }
+  /* Every change of the address goes through here. It always keeps ?counting=… and a shared link's settings,
+     so "Add to Home Screen" after any tap still carries them. */
+  function syncUrl() {
+    var p = CUR_Q ? ['q=' + encodeURIComponent(CUR_Q)] : [];
+    var lu = LINKURL === 'live' ? { f: FS, c: CTR && CTR.src === 'link' ? CTR.ll : null } : LINKURL;
+    if (lu) p = p.concat(filterParams(lu.f, lu.c));
+    if (URLX.counting) p.push('counting=' + URLX.counting);
+    try { history.replaceState(null, '', location.pathname + (p.length ? '?' + p.join('&') : '')); } catch (e) { /* ignore */ }
   }
   function linkFor(q) { return BASE + '?q=' + encodeURIComponent(q); }
   function copyText(text, btn) {
@@ -242,7 +250,7 @@
     $('panel').classList.remove('tall');
     $('panel').hidden = false;
     document.body.classList.add('has-panel');
-    $('panel').scrollTop = 0;
+    $('panel-body').scrollTop = 0;
   }
   function closePanel() {
     $('panel').hidden = true;
@@ -674,7 +682,7 @@
      checks stay in this browser (localStorage, keys below). They are never sent anywhere, never put in the
      visit stats, and never written to the shared listing file. */
   var LS = { filter: 'nacamap.filter.v1', saved: 'nacamap.saved.v1', center: 'nacamap.center.v1',
-    income: 'nacamap.income.v1', checks: 'nacamap.checks.v1' };
+    income: 'nacamap.income.v1', checks: 'nacamap.checks.v1', links: 'nacamap.links.v1' };
   function lsGet(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
   function lsSet(k, v) {
     try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked or full */ }
@@ -685,16 +693,20 @@
   HTYPES.forEach(function (t) { TYPE_OF[t[1]] = t[0]; TYPE_NAME[t[0]] = t[2]; });
   var TRACT_CODE = { g: 1, b: 2, x: 3, n: 0 }, TRACT_LETTER = { 1: 'g', 2: 'b', 3: 'x', 0: 'n' };
   var CRIT_LABEL = { type: 'home type', city: 'city', beds: 'bedrooms', baths: 'bathrooms', price: 'price', tract: 'tract color',
-    dist: 'distance', hoa: 'HOA', garage: 'garage', pool: 'pool', lot: 'lot size', sqft: 'home size' };
+    dist: 'distance', hoa: 'HOA', garage: 'garage', pool: 'pool', lot: 'lot size', sqft: 'home size', gone: 'your status check' };
   var CRIT_SHORT = { type: 'type', city: 'city', beds: 'beds', baths: 'baths', price: 'price', tract: 'tract', dist: 'location',
-    hoa: 'HOA', garage: 'garage', pool: 'pool', lot: 'lot', sqft: 'size' };
+    hoa: 'HOA', garage: 'garage', pool: 'pool', lot: 'lot', sqft: 'size', gone: 'status' };
   var IB = ['', 'le100', 'le120', 'gt120'];
   var FS = filterDefaults(), CTR = null, INC = {}, CHK = {}, SAVED = { items: [], cur: '' };
   var FROM_LINK = false, PICK = false, LAST_ADDR = null, LIST_N = 50;
+  /* A shared link's settings. LINK: what the link holds, and whether this device already kept or turned it down.
+     LINKURL: what stays in the address ('live' = the current filters, mirrored as they change; null = nothing).
+     URLX: settings every address must keep. While FROM_LINK is true, edits apply to this visit only. */
+  var LINK = null, LINKURL = null, CUR_Q = '', URLX = { counting: '' };
 
   function filterDefaults() {
     return { types: [], cities: [], beds: 0, baths: 0, max: 0, over: false, tracts: [], dist: 0,
-      hoa: '', garage: 0, pool: '', lot: 0, sqft: 0, view: 'verify', sort: 'price' };
+      hoa: '', garage: 0, pool: '', lot: 0, sqft: 0, view: 'verify', sort: 'price', gone: 'hide' };   /* gone: homes the visitor marked pending or sold */
   }
   function arr(v) { return Array.isArray(v) ? v : []; }
   function uniq(a) { return a.filter(function (x, i) { return a.indexOf(x) === i; }); }
@@ -719,6 +731,7 @@
     f.sqft = Math.round(numIn(o.sqft, 100, 100000));
     f.view = o.view === 'confirmed' ? 'confirmed' : 'verify';
     f.sort = ['price', 'dist', 'new', 'lot'].indexOf(o.sort) >= 0 ? o.sort : 'price';
+    f.gone = o.gone === 'show' ? 'show' : 'hide';
     return f;
   }
   function sameFilter(a, b) { return JSON.stringify(normFilter(a)) === JSON.stringify(normFilter(b)); }
@@ -732,10 +745,14 @@
   function validLL(ll) {
     return Array.isArray(ll) && isFinite(ll[0]) && isFinite(ll[1]) && ll[0] > -130 && ll[0] < -110 && ll[1] > 30 && ll[1] < 45;
   }
-  function loadPrefs() {
-    FS = normFilter(lsGet(LS.filter, null));
+  function ownFilter() { return normFilter(lsGet(LS.filter, null)); }
+  function ownCenter() {
     var c = lsGet(LS.center, null);
-    CTR = c && validLL(c.ll) ? { ll: [Number(c.ll[0]), Number(c.ll[1])], label: String(c.label || 'Saved center').slice(0, 160), src: String(c.src || ''), at: String(c.at || '') } : null;
+    return c && validLL(c.ll) ? { ll: [Number(c.ll[0]), Number(c.ll[1])], label: String(c.label || 'Saved center').slice(0, 160), src: String(c.src || ''), at: String(c.at || '') } : null;
+  }
+  function loadPrefs() {
+    FS = ownFilter();
+    CTR = ownCenter();
     var inc = lsGet(LS.income, {}) || {};
     INC = {};
     Object.keys(inc).forEach(function (k) { if (/^\d{5}:\d{4}$/.test(k) && IB.indexOf(inc[k]) > 0) INC[k] = inc[k]; });
@@ -769,8 +786,8 @@
     var ll = [parseFloat(m[1]), parseFloat(m[2])];
     return validLL(ll) ? ll : null;
   }
-  function filterLink(withCenter) {
-    var f = FS, p = ['homes=1'];
+  function filterParams(f, c) {
+    var p = ['homes=1'];
     if (f.types.length) p.push('type=' + f.types.join(','));
     if (f.cities.length) p.push('city=' + f.cities.join(','));
     if (f.beds) p.push('beds=' + f.beds);
@@ -786,18 +803,54 @@
     if (f.sqft) p.push('sqft=' + f.sqft);
     if (f.view !== 'verify') p.push('view=' + f.view);
     if (f.sort !== 'price') p.push('sort=' + f.sort);
-    if (withCenter && CTR) p.push('c=' + CTR.ll[0].toFixed(3) + ',' + CTR.ll[1].toFixed(3));   /* rounded to about 100 m */
-    return BASE + '?' + p.join('&');
+    if (c) p.push('c=' + Number(c[0]).toFixed(3) + ',' + Number(c[1]).toFixed(3));   /* rounded to about 100 m */
+    return p;
+  }
+  function filterLink(withCenter) { return BASE + '?' + filterParams(FS, withCenter && CTR ? CTR.ll : null).join('&'); }
+  /* Links this device already kept or turned down are remembered, so a Home Screen icon made from a link uses the
+     visitor's own filters from then on. "Use the link's filters" brings the link back for a visit. */
+  function linkKey(f, c) { return JSON.stringify([normFilter(f), c ? [Number(c[0]).toFixed(3), Number(c[1]).toFixed(3)] : null]); }
+  function decidedLinks() { var a = lsGet(LS.links, []); return Array.isArray(a) ? a.filter(function (x) { return typeof x === 'string'; }) : []; }
+  function rememberLink() {
+    var a = decidedLinks();
+    Array.prototype.slice.call(arguments).forEach(function (k) { if (k) { a = a.filter(function (x) { return x !== k; }); a.unshift(k); } });
+    lsSet(LS.links, a.slice(0, 30));
+  }
+  function keepLinkFilters() {
+    var lc = CTR && CTR.src === 'link' ? CTR.ll : null;
+    lsSet(LS.filter, FS);
+    rememberLink(LINK && LINK.key, linkKey(FS, lc));
+    FROM_LINK = false;
+    LINKURL = { f: normFilter(FS), c: lc };
+    if (LINK) LINK.note = false;
+    syncUrl();
+    track('search/keep-link', 'Filters from a link kept');
+  }
+  function dropLinkFilters() {
+    rememberLink(LINK && LINK.key, linkKey(FS, CTR && CTR.src === 'link' ? CTR.ll : null));
+    FROM_LINK = false; LINKURL = null;
+    if (LINK) LINK.note = false;
+    FS = ownFilter();
+    if (CTR && CTR.src === 'link') CTR = ownCenter();
+    recompute(); syncUrl();
+    track('search/drop-link', 'Own filters chosen over a link');
+  }
+  function useLinkFilters() {
+    if (!LINK) return;
+    FS = normFilter(LINK.f);
+    if (LINK.c) CTR = { ll: LINK.c.slice(), label: 'Center from a shared link', src: 'link', at: '' };
+    FROM_LINK = true; LINKURL = 'live'; LINK.note = false;
+    recompute(); syncUrl();
   }
 
-  /* ---- NACA rule for a visitor's income band (Qualification Workbook 26.6, pages 24-25 and 31-32).
+  /* ---- NACA rule for a visitor's income band (Qualification Workbook 26.6, printed pages 22, 24-25 and 31-32).
      ib: 'le100' (at or below 100% of the area median), 'le120' (above 100% through 120%), 'gt120' (above 120%), or null.
      b: the tract's band: 1 = 80% or below, 2 = above 80% to 100%, 3 = above 100%, 0 = no FFIEC figure.
      Returns null when no band is entered: the map never guesses a visitor's income. */
   function nacaRule(ib, b) {
     if (!ib) return null;
     if (ib === 'le100') return { geo: 'yes', rate: 'priority' };
-    if (ib === 'le120') return { geo: 'yes', rate: b === 1 ? 'priority' : (b === 0 ? 'unknown' : 'standard') };
+    if (ib === 'le120') return { geo: 'yes', rate: b === 1 ? 'priority' : (b === 0 ? 'unknown' : 'standard'), chart: b !== 3 };   /* printed p.25's chart has no row for 100-120% in a tract above 100% */
     if (b === 1) return { geo: 'yes', rate: 'priority' };
     if (b === 2) return { geo: 'yes', rate: 'standard' };
     if (b === 3) return { geo: 'no', rate: 'none' };
@@ -828,7 +881,8 @@
     if (res.geo === 'no') return 'At this income band, NACA can’t be used in this tract.';
     if (res.geo === 'unknown') return 'This tract has no FFIEC income figure, so whether NACA can be used here at this income band is unknown. Ask your NACA counselor.';
     if (res.rate === 'priority') return 'At this income band, you can buy here with NACA at the Priority Rate.';
-    if (res.rate === 'standard') return 'At this income band, you can buy here with NACA at the standard rate.';
+    if (res.rate === 'standard') return 'At this income band, you can buy here with NACA at the standard rate.' +
+      (res.chart === false ? ' NACA’s rate chart doesn’t list this case, so confirm the rate with your counselor.' : '');
     return 'At this income band, you can buy here with NACA. The rate depends on the tract’s income figure, which the FFIEC doesn’t publish; ask your NACA counselor.';
   }
   function homeMsa(r) { var g = r[HF.tract], c = g && META && META.counties[String(g).slice(2, 5)]; return c ? c.m : null; }
@@ -844,6 +898,7 @@
       at: localDay() } : null;
     if (persist) lsSet(LS.center, CTR);
     recompute();
+    syncUrl();
   }
   function drawCenter() {
     if (!map || !map.getSource('fring')) return;
@@ -855,8 +910,12 @@
   }
 
   /* ---- a visitor's own checks of a home (garage, pool, HOA, yard, notes), kept on this device by address */
-  function homeKey(r) { return String(r[HF.address] || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
-  function checksFor(r) { var c = CHK[homeKey(r)]; return c && typeof c === 'object' ? c : {}; }
+  function addrKey(r) { return String(r[HF.address] || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+  function homeKey(r) { var id = HF.id != null ? r[HF.id] : ''; return id ? 'id:' + String(id) : addrKey(r); }
+  function checksFor(r) {
+    var c = CHK[homeKey(r)] || CHK[addrKey(r)];          /* checks saved before the feed carried ids are found by address */
+    return c && typeof c === 'object' ? c : {};
+  }
 
   /* ---- the one evaluation: every enabled requirement is pass, fail or unknown.
      A known failure excludes the home. Unknowns make it "needs a check": shown only in the verification view. */
@@ -889,7 +948,9 @@
     if (f.pool === 'none') need('pool', ck.pool === true ? false : ck.pool === false ? true : null);
     if (f.lot) need('lot', g('lot') == null ? null : g('lot') >= f.lot);
     if (f.sqft) need('sqft', g('sqft') == null ? null : g('sqft') >= f.sqft);
-    return { i: i, fail: fail, unk: unk, over: over, d: d, st: fail.length ? 'fail' : (unk.length ? 'verify' : 'match') };
+    var marked = ck.status === 'pending' || ck.status === 'sold' ? ck.status : '';
+    if (marked && f.gone !== 'show') fail.push('gone');                /* the visitor found it is no longer for sale */
+    return { i: i, fail: fail, unk: unk, over: over, d: d, gone: marked, st: fail.length ? 'fail' : (unk.length ? 'verify' : 'match') };
   }
   function isShown(i) {
     var e = HOMES.res[i];
@@ -917,16 +978,20 @@
     opts = opts || {};
     var before = activeKeys(FS);
     FS = normFilter(f);
-    if (opts.persist !== false) { lsSet(LS.filter, FS); FROM_LINK = false; }
+    if (FROM_LINK) syncUrl();                                     /* a shared link's filters: this visit only, kept in the address */
+    else if (opts.persist !== false) lsSet(LS.filter, FS);
     activeKeys(FS).forEach(function (k) { if (before.indexOf(k) < 0) track('filter/' + k, 'Home filter used: ' + CRIT_LABEL[k], true); });
     recompute();
   }
   function homesUI() {
-    var total = HOMES.rows.length, act = activeKeys(FS).length, sub = $('lg-homes-sub'), btn = $('homes-btn');
+    var total = HOMES.rows.length, act = activeKeys(FS).length || HOMES.n.fail, sub = $('lg-homes-sub'), btn = $('homes-btn');
     if (sub && total) sub.textContent = act ? nf(HOMES.shown) + ' of ' + nf(total) + ' match your filters' : nf(total) + ' around Concord and Clayton';
     if (btn && total) {
       btn.hidden = false;
-      btn.replaceChildren(h('span', { svg: HOME_SVG }), act ? 'Homes · ' + nf(HOMES.shown) : 'Homes');
+      var parts = [h('span', { svg: HOME_SVG }), h('span', { class: 'hb-t', text: 'Homes' })];
+      if (act) parts.push(h('span', { class: 'hb-s', text: ' · ' }), h('span', { class: 'hb-n', text: nf(HOMES.shown) }));
+      btn.replaceChildren.apply(btn, parts);                     /* never pass null: the DOM would print it as text */
+      btn.classList.toggle('has-n', !!act);
       btn.setAttribute('aria-label', act ? 'Homes for sale: ' + HOMES.shown + ' match your filters' : 'Homes for sale');
     }
   }
@@ -953,7 +1018,7 @@
       beds: 'fewer than ' + f.beds + ' bedrooms', baths: 'fewer than ' + f.baths + ' bathrooms', price: 'above ' + priceLabel(f.max),
       tract: 'not in your tract colors', dist: 'more than ' + f.dist + ' mi from your center', hoa: 'has an HOA',
       garage: 'fewer than ' + f.garage + ' garage spaces', pool: 'has a pool', lot: 'lot under ' + nf(f.lot) + ' sq ft',
-      sqft: 'under ' + nf(f.sqft) + ' sq ft' }[k] || CRIT_LABEL[k];
+      sqft: 'under ' + nf(f.sqft) + ' sq ft', gone: 'you marked it pending or sold' }[k] || CRIT_LABEL[k];
   }
 
   /* ---- results list */
@@ -974,6 +1039,7 @@
     if (e && e.over) tags.push(h('span', { class: 'tag over', text: 'Above budget' }));
     if (e && e.st === 'verify') tags.push(h('span', { class: 'tag q', text: 'Check ' + listWords(e.unk.map(function (k) { return CRIT_SHORT[k]; })) }));
     if (e && e.d != null) tags.push(h('span', { class: 'tag', text: e.d.toFixed(1) + ' mi' }));
+    if (e && e.gone) tags.push(h('span', { class: 'tag gone', text: e.gone === 'pending' ? 'You marked: pending' : 'You marked: sold or off market' }));
     return h('button', { class: 'home-row', type: 'button', onclick: function () {
       track(ev || 'homes/from-list', ev === 'homes/from-tract' ? 'Home opened from a tract card' : 'Home opened from the homes list');
       showHome(i, { fly: true, back: back });
@@ -1045,12 +1111,13 @@
     if (map.getZoom() < 9 || !inView) fitTo([w - 0.004, s - 0.004, e + 0.004, n + 0.004], 14);
   }
   function renderHomesList() {
-    var ids = sortedShown(), total = HOMES.rows.length, act = activeKeys(FS), scroll = $('panel').scrollTop;
-    var back = { label: 'Back to the homes list', fn: function () { showHomesList({ quiet: true, keepMore: true }).then(function () { $('panel').scrollTop = scroll; }); } };
+    var ids = sortedShown(), total = HOMES.rows.length, act = activeKeys(FS), scroll = $('panel-body').scrollTop;
+    var back = { label: 'Back to the homes list', fn: function () { showHomesList({ quiet: true, keepMore: true }).then(function () { $('panel-body').scrollTop = scroll; }); } };
     var a = HOMES.area;
-    var head = act.length ? (ids.length === 1 ? '1 home matches' : nf(ids.length) + ' homes match') : nf(total) + ' homes for sale';
+    var narrowed = act.length > 0 || HOMES.n.fail > 0;
+    var head = narrowed ? (ids.length === 1 ? '1 home matches' : nf(ids.length) + ' homes match') : nf(total) + ' homes for sale';
     var sub = [];
-    if (act.length) {
+    if (narrowed) {
       sub.push(nf(HOMES.n.match) + ' confirmed');
       if (HOMES.n.verify) sub.push(nf(HOMES.n.verify) + (FS.view === 'verify' ? ' need a check (amber)' : ' more need a check (hidden)'));
       sub.push('out of ' + nf(total));
@@ -1094,9 +1161,14 @@
         h('button', { class: 'btn-main', type: 'button', onclick: showFilterEditor }, act.length ? 'Edit filters' : 'Filter homes'),
         h('button', { type: 'button', onclick: showSaved }, 'Saved searches' + (SAVED.items.length ? ' (' + SAVED.items.length + ')' : '')),
         act.length ? h('button', { type: 'button', onclick: function () { setFilter(filterDefaults()); track('search/reset', 'Home filters reset'); renderHomesList(); } }, 'Reset') : null),
-      FROM_LINK && lsGet(LS.filter, null) ? h('button', { class: 'linkbtn', type: 'button', onclick: function () {
-        setFilter(lsGet(LS.filter, null), { persist: false }); FROM_LINK = false; renderHomesList();
-      } }, 'Use my own filters instead') : null,
+      FROM_LINK ? h('div', { class: 'linkbar' },
+        h('p', { text: 'These filters came from a link. They apply to this visit only; your own saved filters are unchanged.' }),
+        h('div', { class: 'examples' },
+          h('button', { type: 'button', class: 'pri', onclick: function () { keepLinkFilters(); renderHomesList(); } }, 'Keep as my filters'),
+          h('button', { type: 'button', onclick: function () { dropLinkFilters(); renderHomesList(); } }, 'Use my own filters'))) : null,
+      !FROM_LINK && LINK && LINK.note && (rememberLink('n:' + LINK.key) || true) ? h('div', { class: 'linkbar' },
+        h('p', { text: 'This device already kept or turned down this link’s filters, so your own filters are shown.' }),
+        h('div', { class: 'examples' }, h('button', { type: 'button', onclick: function () { useLinkFilters(); renderHomesList(); } }, 'Use the link’s filters'))) : null,
       act.length && (HOMES.n.verify || FS.view === 'confirmed') ? h('div', { class: 'hl-row' }, h('span', { class: 'lbl', text: 'Missing details' }),
         segBar([['verify', 'Include, marked (' + nf(HOMES.n.match + HOMES.n.verify) + ')'], ['confirmed', 'Confirmed only (' + nf(HOMES.n.match) + ')']], FS.view, function (v) {
           setFilter(Object.assign({}, FS, { view: v })); track('homes/view-' + v, v === 'confirmed' ? 'Only confirmed matches shown' : 'Homes needing a check included'); renderHomesList();
@@ -1111,6 +1183,7 @@
           setFilter(Object.assign({}, FS, { view: 'verify' })); renderHomesList();
         } }, 'Show the ' + nf(HOMES.n.verify) + ' homes that need a check') : null),
       more,
+      goneSwitch(),
       h('div', { class: 'actions' }, ids.length ? showMap : null, copyBtn),
       linkBox,
       h('p', { class: 'note', text: 'Listings: ' + (a && a.label ? a.label : 'around Concord and Clayton') + ', active for sale' +
@@ -1118,6 +1191,16 @@
         'which doesn’t mean nothing is for sale there. Pending and contingent status isn’t in this data; confirm on Zillow or with the listing agent.' }));
     openPanel(node);
     $('panel').classList.remove('tall');
+  }
+
+  function goneSwitch() {
+    var n = 0;
+    HOMES.rows.forEach(function (r) { var c = checksFor(r); if (c.status === 'pending' || c.status === 'sold') n++; });
+    if (!n) return null;
+    var hide = FS.gone !== 'show';
+    return h('p', { class: 'note' }, (hide ? nf(n) + (n === 1 ? ' home you marked pending or sold is hidden. ' : ' homes you marked pending or sold are hidden. ')
+        : nf(n) + (n === 1 ? ' home you marked pending or sold is shown. ' : ' homes you marked pending or sold are shown. ')),
+      h('button', { type: 'button', class: 'linkbtn', onclick: function () { setFilter(Object.assign({}, FS, { gone: hide ? 'show' : 'hide' })); renderHomesList(); } }, hide ? 'Show them' : 'Hide them'));
   }
 
   /* ---- filter editor */
@@ -1142,21 +1225,62 @@
     });
     return box;
   }
-  function numField(val, ph, label, onSet, unit) {
-    var inp = h('input', { type: 'text', inputmode: 'numeric', enterkeyhint: 'done', autocomplete: 'off', placeholder: ph, 'aria-label': label,
-      value: val ? nf(val) : '' });
+  /* ---- number fields. Each parser returns { v, note } or { err }. A value the field can't use clears the field and the
+     filter and says why; a value it reads differently from how it was typed (650 -> $650,000) says how it was read. */
+  function parseNum(raw) {
+    var t = String(raw).toLowerCase().replace(/[$\s]/g, '').replace(/,(?=\d{3}(\D|$))/g, '').replace(/,/g, '.');
+    var m = t.match(/^(\d+(?:\.\d+)?|\.\d+)(k|m|mi|miles?|ac|acres?|sq\.?ft|sqft|sf)?\.?$/);
+    return m ? { n: parseFloat(m[1]), unit: m[2] || '' } : null;
+  }
+  function parsePrice(raw) {
+    var a = parseNum(raw);
+    if (!a || (a.unit && a.unit !== 'k' && a.unit !== 'm')) return { err: 'Type a price like 650000, 650k or 1.2m.' };
+    var n = Math.floor(a.n * (a.unit === 'k' ? 1e3 : a.unit === 'm' ? 1e6 : a.n < 100 ? 1e6 : a.n < 10000 ? 1e3 : 1));   /* 1.2 = $1.2M, 650 = $650K */
+    if (n < 10000 || n > 100000000) return { err: 'Enter a price from $10,000 to $100,000,000.' };
+    return { v: n, note: n !== a.n ? 'Read as ' + money(n) + '.' : '' };
+  }
+  function parseMiles(raw) {
+    var a = parseNum(raw);
+    if (!a || (a.unit && !/^mi/.test(a.unit))) return { err: 'Type miles like 6 or 7.5.' };
+    if (a.n < 0.1 || a.n > 100) return { err: 'Enter a distance from 0.1 to 100 miles.' };
+    return { v: Math.round(a.n * 10) / 10, note: Math.round(a.n * 10) / 10 !== a.n ? 'Read as ' + Math.round(a.n * 10) / 10 + ' miles.' : '' };
+  }
+  function parseLot(raw) {
+    var a = parseNum(raw);
+    if (!a || (a.unit && !/^(ac|k|sq|sf)/.test(a.unit))) return { err: 'Type square feet like 6000 or 6k, or acres like 0.25.' };
+    var acres = /^ac/.test(a.unit) || (!a.unit && a.n < 100);                                 /* small numbers are acres */
+    var n = Math.round(acres ? a.n * 43560 : a.n * (a.unit === 'k' ? 1000 : 1));
+    if (n < 100 || n > 50000000) return { err: 'Enter a lot of at least 100 square feet (0.01 acre).' };
+    return { v: n, note: acres ? 'Read as ' + nf(n) + ' sq ft (' + a.n + (a.n === 1 ? ' acre).' : ' acres).') : (n !== a.n ? 'Read as ' + nf(n) + ' sq ft.' : '') };
+  }
+  function parseSqft(raw) {
+    var a = parseNum(raw);
+    if (!a || (a.unit && !/^(k|sq|sf)/.test(a.unit))) return { err: 'Type square feet like 1800 or 1.8k.' };
+    var n = Math.round(a.n * (a.unit === 'k' || (!a.unit && a.n < 100) ? 1000 : 1));          /* 1.8 = 1,800 sq ft */
+    if (n < 100 || n > 100000) return { err: 'Enter a home size from 100 to 100,000 square feet.' };
+    return { v: n, note: n !== a.n ? 'Read as ' + nf(n) + ' sq ft.' : '' };
+  }
+  function numField(val, ph, label, onSet, unit, parse, fmt) {
+    fmt = fmt || nf;
+    var inp = h('input', { type: 'text', inputmode: 'decimal', enterkeyhint: 'done', autocomplete: 'off', placeholder: ph, 'aria-label': label,
+      value: val ? fmt(val) : '' });
+    var msg = h('div', { class: 'ferr', 'aria-live': 'polite' });
     var commit = function () {
-      var v = parseInt(String(inp.value).replace(/[^\d]/g, ''), 10);
-      v = isFinite(v) && v > 0 ? v : 0;
-      inp.value = v ? nf(v) : '';
-      onSet(v);
+      var raw = String(inp.value).trim();
+      if (!raw) { msg.textContent = ''; onSet(0); return; }
+      var r = parse(raw);
+      if (r.err) { inp.value = ''; msg.textContent = r.err; msg.className = 'ferr bad'; onSet(0); return; }
+      inp.value = fmt(r.v); msg.textContent = r.note || ''; msg.className = 'ferr';
+      onSet(r.v);
     };
     inp.addEventListener('change', commit);
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
-    return h('label', { class: 'numf' }, unit === '$' ? h('span', { class: 'u', text: '$' }) : null, inp, unit && unit !== '$' ? h('span', { class: 'u', text: unit }) : null);
+    return h('div', { class: 'numwrap' },
+      h('label', { class: 'numf' }, unit === '$' ? h('span', { class: 'u', text: '$' }) : null, inp, unit && unit !== '$' ? h('span', { class: 'u', text: unit }) : null),
+      msg);
   }
   function renderFilterEditor() {
-    var scroll = $('panel').hidden ? 0 : $('panel').scrollTop;
+    var scroll = $('panel').hidden ? 0 : $('panel-body').scrollTop;
     var countBtn = h('button', { class: 'btn-main', type: 'button', onclick: function () { showHomesList({ quiet: true }); } });
     var upd = function () { countBtn.textContent = 'Show ' + nf(HOMES.shown) + (HOMES.shown === 1 ? ' home' : ' homes'); };
     var change = function (patch) { setFilter(Object.assign({}, FS, patch)); upd(); };
@@ -1168,9 +1292,15 @@
     var unknownCities = FS.cities.filter(function (k) { return !HOMES.cityName[k]; });
     unknownCities.forEach(function (k) { cityOpts.push([k, cityName(k), null, 0]); });
     var bandOpts = ORDER.map(function (b) { return [b, BANDS[b].label, h('span', { class: 'dot', style: 'background:' + BANDS[b].color })]; });
-    var distCustom = numField([0, 6, 10].indexOf(FS.dist) < 0 ? FS.dist : 0, 'Other', 'Distance in miles', function (v) {
-      change({ dist: v }); renderFilterEditor();
-    }, 'mi');
+    var DSTEPS = [0, 6, 10], distSeg, distCustom;
+    var markDist = function (v) { Array.prototype.forEach.call(distSeg.children, function (x, k) { x.setAttribute('aria-pressed', String(DSTEPS[k] === v)); }); };
+    distCustom = numField(DSTEPS.indexOf(FS.dist) < 0 ? FS.dist : 0, 'Other', 'Distance in miles', function (v) {
+      change({ dist: v }); markDist(v);
+    }, 'mi', parseMiles, String);
+    distSeg = segBar([[0, 'Off'], [6, '6 mi'], [10, '10 mi']], DSTEPS.indexOf(FS.dist) >= 0 ? FS.dist : 'x', function (v) {
+      change({ dist: v });
+      distCustom.querySelector('input').value = ''; distCustom.querySelector('.ferr').textContent = '';
+    }, 'Distance limit');
     var centerBox = h('div', { class: 'center-box' });
     var fillCenter = function () {
       centerBox.replaceChildren();
@@ -1200,8 +1330,14 @@
               h('small', { text: CTR.src === 'link' ? 'From a shared link, not saved' : ('Saved on this device' + (CTR.at ? ' · ' + fmtDate(CTR.at) : '')) }))]
           : h('span', { class: 'muted', text: 'No center yet. Distance and distance sorting need one.' })),
         h('div', { class: 'examples' }, gps, useAddr, pick,
-          CTR && CTR.src === 'link' ? h('button', { type: 'button', onclick: function () { setCenter(CTR, true); renderFilterEditor(); } }, 'Keep this center') : null,
-          CTR ? h('button', { type: 'button', onclick: function () { setCenter(null, true); track('center/clear', 'Home-search center cleared'); renderFilterEditor(); } }, 'Clear') : null),
+          CTR && CTR.src === 'link' ? h('button', { type: 'button', onclick: function () {
+            setCenter({ ll: CTR.ll, label: 'Center from a shared link', src: 'kept' }, true); renderFilterEditor();
+          } }, 'Keep this center') : null,
+          CTR ? h('button', { type: 'button', onclick: function () {
+            if (CTR.src === 'link') { CTR = ownCenter(); recompute(); syncUrl(); }   /* the visitor's own saved center is never erased here */
+            else { setCenter(null, true); track('center/clear', 'Home-search center cleared'); }
+            renderFilterEditor();
+          } }, CTR.src === 'link' && ownCenter() ? 'Use my saved center' : 'Clear') : null),
         LAST_ADDR ? null : h('p', { class: 'note', text: 'To use an address: search it in the box at the top, then tap “Use as home-search center” on its card.' }),
         msg]);
     };
@@ -1209,20 +1345,19 @@
     var node = h('div', { class: 'fe' },
       h('button', { class: 'back', type: 'button', onclick: function () { showHomesList({ quiet: true }); } }, '← Homes list'),
       h('div', { class: 'eyebrow', text: 'Filter homes for sale' }),
-      h('p', { class: 'fe-intro', text: 'Everything starts open. Each filter you set narrows the homes on the map, in the list and in tract cards. Your choices stay on this device.' }),
+      h('p', { class: 'fe-intro', text: FROM_LINK ? 'You’re changing filters that came from a link. Changes apply to this visit; use “Keep as my filters” in the list to save them.'
+        : 'Everything starts open. Each filter you set narrows the homes on the map, in the list and in tract cards. Your choices stay on this device.' }),
       sec('Home type', 'None selected means every type.', toggleChips(HTYPES.map(function (t) { return [t[0], t[2]]; }), FS.types, function (v) { change({ types: v }); }, 'Home types')),
       sec('Bedrooms', null, segBar([[0, 'Any'], [1, '1+'], [2, '2+'], [3, '3+'], [4, '4+'], [5, '5+']], FS.beds, function (v) { change({ beds: v }); }, 'Minimum bedrooms')),
       sec('Bathrooms', null, segBar([[0, 'Any'], [1, '1+'], [1.5, '1.5+'], [2, '2+'], [3, '3+'], [4, '4+']], FS.baths, function (v) { change({ baths: v }); }, 'Minimum bathrooms')),
-      sec('Highest price', null, numField(FS.max, 'No limit', 'Highest price in dollars', function (v) { change({ max: v }); }, '$'),
+      sec('Highest price', 'Type it in full or short: 650000, 650k, 650 or 1.2m.', numField(FS.max, 'No limit', 'Highest price in dollars', function (v) { change({ max: v }); }, '$', parsePrice),
         toggleChips([['over', 'Also show homes above this price, labeled']], FS.over ? ['over'] : [], function (v) { change({ over: v.length > 0 }); }, 'Above-budget homes')),
       sec('Cities', 'None selected means every city. The number is how many homes are listed there.',
         toggleChips(cityOpts, FS.cities, function (v) { change({ cities: v }); }, 'Cities')),
       sec('Tract colors', 'None selected means every color. Gray tracts are open to NACA buyers at or below 120% of the area median.',
         toggleChips(bandOpts, FS.tracts, function (v) { change({ tracts: v }); }, 'Tract colors')),
       sec('Distance from your center', null,
-        h('div', { class: 'seg-row' }, segBar([[0, 'Off'], [6, '6 mi'], [10, '10 mi']], [0, 6, 10].indexOf(FS.dist) >= 0 ? FS.dist : 'x', function (v) {
-          change({ dist: v }); renderFilterEditor();
-        }, 'Distance limit'), distCustom),
+        h('div', { class: 'seg-row' }, distSeg, distCustom),
         centerBox),
       sec('Must-haves that need checking', 'Garage and pool aren’t in the listing data, and HOA fees are often missing. Homes with these details unknown are marked “needs a check”; record what you find on each home’s card.',
         h('div', { class: 'fe-sub', text: 'Enclosed garage spaces (not driveway)' }),
@@ -1230,10 +1365,10 @@
         toggleChips([['hoa', 'No HOA'], ['pool', 'No pool']], [FS.hoa ? 'hoa' : null, FS.pool ? 'pool' : null].filter(Boolean), function (v) {
           change({ hoa: v.indexOf('hoa') >= 0 ? 'none' : '', pool: v.indexOf('pool') >= 0 ? 'none' : '' });
         }, 'No HOA, no pool')),
-      sec('Size', 'Lot size alone doesn’t tell you whether the yard is usable.',
+      sec('Size', 'Square feet, or acres for the lot (0.25 = a quarter acre). Lot size alone doesn’t tell you whether the yard is usable.',
         h('div', { class: 'fe-two' },
-          h('div', null, h('div', { class: 'fe-sub', text: 'Smallest lot' }), numField(FS.lot, 'Any', 'Smallest lot in square feet', function (v) { change({ lot: v }); }, 'sq ft')),
-          h('div', null, h('div', { class: 'fe-sub', text: 'Smallest home' }), numField(FS.sqft, 'Any', 'Smallest home in square feet', function (v) { change({ sqft: v }); }, 'sq ft')))),
+          h('div', null, h('div', { class: 'fe-sub', text: 'Smallest lot' }), numField(FS.lot, 'Any', 'Smallest lot in square feet or acres', function (v) { change({ lot: v }); }, 'sq ft', parseLot)),
+          h('div', null, h('div', { class: 'fe-sub', text: 'Smallest home' }), numField(FS.sqft, 'Any', 'Smallest home in square feet', function (v) { change({ sqft: v }); }, 'sq ft', parseSqft)))),
       sec('Homes with missing details', null, segBar([['verify', 'Include, marked'], ['confirmed', 'Confirmed only']], FS.view, function (v) { change({ view: v }); }, 'Homes with missing details')),
       h('div', { class: 'fe-foot' }, countBtn,
         h('button', { type: 'button', onclick: function () { setFilter(filterDefaults()); track('search/reset', 'Home filters reset'); renderFilterEditor(); } }, 'Reset filters'),
@@ -1241,13 +1376,104 @@
     upd();
     openPanel(node);
     $('panel').classList.add('tall');
-    $('panel').scrollTop = scroll;
+    $('panel-body').scrollTop = scroll;
   }
   function startPick() {
     PICK = true;
     openPanel(h('div', { class: 'msg' }, h('h3', { text: 'Tap the map to set your center' }),
       h('p', { text: 'Move and zoom the map as needed, then tap the spot. The center stays on this device.' }),
       h('div', { class: 'examples' }, h('button', { type: 'button', onclick: function () { PICK = false; renderFilterEditor(); } }, 'Cancel'))));
+  }
+
+  /* ---- backup and restore of what this device saved (saved searches, home checks, filters, center, income ranges) */
+  function backupData() {                               /* read from storage, the source of truth (another tab may have saved since) */
+    var sv = lsGet(LS.saved, null) || {};
+    return { app: 'naca-map', v: 1, exported: localDay(), filter: ownFilter(), saved: { cur: sv.cur || '', items: Array.isArray(sv.items) ? sv.items : [] },
+      center: ownCenter(), income: lsGet(LS.income, {}) || {}, checks: lsGet(LS.checks, {}) || {} };
+  }
+  function cleanChecks(o) {
+    var out = {};
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return out;
+    Object.keys(o).slice(0, 5000).forEach(function (k) {
+      var c = o[k], x = {};
+      if (!c || typeof c !== 'object' || k.length > 300) return;
+      if ([0, 1, 2, 3].indexOf(c.garage) >= 0) x.garage = c.garage;
+      if (c.pool === true || c.pool === false) x.pool = c.pool;
+      if (c.hoa === 'none' || c.hoa === 'yes') x.hoa = c.hoa;
+      if (c.yard === 'good' || c.yard === 'poor') x.yard = c.yard;
+      if (['active', 'pending', 'sold'].indexOf(c.status) >= 0) x.status = c.status;
+      if (typeof c.note === 'string' && c.note.trim()) x.note = c.note.trim().slice(0, 500);
+      if (typeof c.url === 'string' && /^https?:\/\/\S+$/i.test(c.url)) x.url = c.url.slice(0, 300);
+      if (Object.keys(x).length) { x.at = /^\d{4}-\d\d-\d\d$/.test(c.at) ? c.at : localDay(); out[k] = x; }
+    });
+    return out;
+  }
+  /* Restoring adds the backup's saved searches and home checks (a newer check wins) and takes its filters, center and
+     income ranges. Nothing already saved is deleted. */
+  function restoreBackup(text) {
+    var d;
+    try { d = JSON.parse(String(text).trim()); } catch (e) { return { err: 'That text isn’t a backup from this map.' }; }
+    if (!d || d.app !== 'naca-map' || d.v !== 1) return { err: 'That text isn’t a backup from this map.' };
+    var items = d.saved && Array.isArray(d.saved.items) ? d.saved.items : [], added = 0, checks = 0;
+    items.filter(function (x) { return x && x.id && x.name; }).slice(0, 50).forEach(function (x) {
+      if (SAVED.items.some(function (y) { return y.id === String(x.id); })) return;
+      SAVED.items.push({ id: String(x.id).slice(0, 40), name: String(x.name).slice(0, 60), f: normFilter(x.f), at: String(x.at || '').slice(0, 10) });
+      added++;
+    });
+    SAVED.items = SAVED.items.slice(0, 50);
+    storeSaved();
+    var ck = cleanChecks(d.checks);
+    Object.keys(ck).forEach(function (k) { var cur = CHK[k]; if (!cur || !cur.at || ck[k].at >= cur.at) { CHK[k] = ck[k]; checks++; } });
+    lsSet(LS.checks, CHK);
+    if (d.filter && typeof d.filter === 'object') { lsSet(LS.filter, normFilter(d.filter)); if (!FROM_LINK) FS = ownFilter(); }
+    if (d.center && validLL(d.center.ll)) {
+      lsSet(LS.center, { ll: [Number(d.center.ll[0]), Number(d.center.ll[1])], label: String(d.center.label || 'Saved center').slice(0, 160),
+        src: String(d.center.src || 'backup').slice(0, 12), at: String(d.center.at || '').slice(0, 10) });
+      if (!CTR || CTR.src !== 'link') CTR = ownCenter();
+    }
+    if (d.income && typeof d.income === 'object') {
+      Object.keys(d.income).forEach(function (k) { if (/^\d{5}:\d{4}$/.test(k) && IB.indexOf(d.income[k]) > 0) INC[k] = d.income[k]; });
+      lsSet(LS.income, INC);
+    }
+    recompute(); syncUrl();
+    return { added: added, checks: checks };
+  }
+  function backupBox() {
+    var json = function () { return JSON.stringify(backupData()); };
+    var msg = h('p', { class: 'note', 'aria-live': 'polite' });
+    var copy = h('button', { type: 'button', text: 'Copy backup' });
+    copy.addEventListener('click', function () { copyText(json(), copy); track('search/backup', 'Saved data backed up'); });
+    var dl = h('button', { type: 'button', text: 'Download backup file' });
+    dl.addEventListener('click', function () {
+      try {
+        var a = document.createElement('a'), url = URL.createObjectURL(new Blob([json()], { type: 'application/json' }));
+        a.href = url; a.download = 'naca-map-backup-' + localDay() + '.json';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+        track('search/backup', 'Saved data backed up');
+      } catch (e) { msg.textContent = 'This browser can’t download the file. Use “Copy backup” instead.'; }
+    });
+    var area = h('textarea', { rows: '3', placeholder: 'Paste a backup here', 'aria-label': 'Paste a backup to restore' });
+    var file = h('input', { type: 'file', accept: '.json,application/json,text/plain', 'aria-label': 'Choose a backup file' });
+    var run = function (text) {
+      var r = restoreBackup(text);
+      msg.textContent = r.err ? r.err : 'Restored: ' + r.added + (r.added === 1 ? ' saved search' : ' saved searches') + ' added, ' +
+        r.checks + (r.checks === 1 ? ' home check' : ' home checks') + ' taken, and the backup’s filters, center and income ranges.';
+      if (!r.err) { track('search/restore', 'Saved data restored'); area.value = ''; }
+    };
+    file.addEventListener('change', function () {
+      var f = file.files && file.files[0];
+      if (!f) return;
+      if (f.size > 2e6) { msg.textContent = 'That file is too large to be a backup from this map.'; return; }
+      f.text().then(run, function () { msg.textContent = 'The file could not be read.'; });
+    });
+    return h('div', { class: 'fe-sec' }, h('div', { class: 'fe-h', text: 'Back up your saved data' }),
+      h('p', { class: 'fe-help', text: 'All of this lives only in this browser. Safari can erase it after about a week of using Safari without opening this map, and a Home Screen icon keeps its own separate copy, which goes away if you remove the icon. Copy a backup now and then, for example into Notes or an email to yourself. It includes your center point and notes, so keep it private.' }),
+      h('div', { class: 'examples' }, copy, dl),
+      h('details', { class: 'restore' }, h('summary', { text: 'Restore from a backup' }),
+        h('p', { class: 'fe-help', text: 'Adds the backup’s saved searches and home checks (a newer check wins) and takes its filters, center and income ranges. Nothing saved here is deleted.' }),
+        area, h('div', { class: 'examples' }, h('button', { type: 'button', text: 'Restore', onclick: function () { run(area.value); } }), file)),
+      msg);
   }
 
   /* ---- saved searches (this device only) */
@@ -1278,7 +1504,8 @@
         });
         row.replaceChildren(
           h('button', { type: 'button', class: 'sload', onclick: function () {
-            setFilter(x.f); SAVED.cur = x.id; storeSaved(); track('search/load', 'Saved search loaded'); showHomesList({ quiet: true });
+            if (FROM_LINK) { rememberLink(LINK && LINK.key); FROM_LINK = false; LINKURL = null; if (CTR && CTR.src === 'link') CTR = ownCenter(); }
+            setFilter(x.f); SAVED.cur = x.id; storeSaved(); syncUrl(); track('search/load', 'Saved search loaded'); showHomesList({ quiet: true });
           } }, h('b', { text: x.name + (x.id === SAVED.cur ? ' · in use' : '') }), h('small', { text: filterSummary(x.f).join(' · ') || 'No filters (all homes)' })),
           h('button', { type: 'button', class: 'icon', 'aria-label': 'Rename ' + x.name, text: '✎', onclick: function () {
             var inp = h('input', { type: 'text', maxlength: '60', value: x.name, 'aria-label': 'New name' });
@@ -1299,16 +1526,17 @@
         setTimeout(function () { if (clearBtn.isConnected) { delete clearBtn.dataset.arm; clearBtn.textContent = 'Clear everything saved on this device'; } }, 5000);
         return;
       }
-      [LS.filter, LS.saved, LS.center, LS.income, LS.checks].forEach(function (k) { lsSet(k, null); });
-      SAVED = { items: [], cur: '' }; CTR = null; INC = {}; CHK = {}; FROM_LINK = false;
+      [LS.filter, LS.saved, LS.center, LS.income, LS.checks, LS.links].forEach(function (k) { lsSet(k, null); });
+      SAVED = { items: [], cur: '' }; CTR = null; INC = {}; CHK = {}; FROM_LINK = false; LINK = null; LINKURL = null;
       setFilter(filterDefaults(), { persist: false });
+      syncUrl();
       track('search/clear-device', 'Saved searches cleared from a device');
       showSaved();
     });
     var node = h('div', { class: 'saved' },
       h('button', { class: 'back', type: 'button', onclick: function () { showHomesList({ quiet: true }); } }, '← Homes list'),
       h('div', { class: 'eyebrow', text: 'Saved searches' }),
-      h('p', { class: 'fe-intro', text: 'Saved in this browser only: not shared, not synced and never sent anywhere. Another person or device starts with no filters.' }),
+      h('p', { class: 'fe-intro', text: 'Saved in this browser only: not shared, not synced and never sent anywhere. Another person or device starts with no filters. Back up below.' }),
       h('div', { class: 'fe-sec' }, h('div', { class: 'fe-h', text: 'Save the current filters' }),
         h('div', { class: 'fchips' }, (filterSummary(FS).length ? filterSummary(FS) : ['No filters (all homes)']).map(function (s) { return h('span', { class: 'fchip', text: s }); })),
         h('div', { class: 'save-row' }, nameIn, saveBtn),
@@ -1317,6 +1545,7 @@
         } }, 'Or update “' + cur.name + '” with these filters') : null),
       rows.length ? h('div', { class: 'fe-sec' }, h('div', { class: 'fe-h', text: 'Your saved searches' }), rows)
         : h('p', { class: 'note', text: 'No saved searches yet.' }),
+      backupBox(),
       h('div', { class: 'fe-sec' }, h('div', { class: 'fe-h', text: 'Shared device?' }),
         h('p', { class: 'fe-help', text: '“Reset filters” only clears the current filters. This clears everything this map has saved in this browser.' }), clearBtn));
     openPanel(node);
@@ -1328,7 +1557,7 @@
     var box = $('home-status');
     if (!box || HOMES.cardFor !== i) return;
     var e = HOMES.res[i], act = activeKeys(FS).length, kids = [];
-    if (e && act) {
+    if (e && (act || e.gone)) {
       if (e.st === 'match') kids.push(h('div', { class: 'hs ok', text: '✓ Matches your filters' + (e.over ? ', above your budget' : '') }));
       else if (e.st === 'verify') kids.push(h('div', { class: 'hs q', text: 'Needs a check: ' + listWords(e.unk.map(function (k) { return CRIT_LABEL[k]; })) +
         (FS.view === 'confirmed' ? '. Hidden by “Confirmed only”.' : '. Record what you find below.') }));
@@ -1350,6 +1579,7 @@
       if (c.pool === true) s.push('pool'); if (c.pool === false) s.push('no pool');
       if (c.hoa === 'none') s.push('no HOA'); if (c.hoa === 'yes') s.push('has HOA');
       if (c.yard === 'good') s.push('good yard'); if (c.yard === 'poor') s.push('yard not good');
+      if (c.status === 'active') s.push('still for sale'); if (c.status === 'pending') s.push('pending'); if (c.status === 'sold') s.push('sold or off market');
       if (c.note) s.push('note');
       return s.length ? s.join(' · ') + (c.at ? ' · ' + fmtDate(c.at) : '') : 'nothing recorded yet';
     };
@@ -1359,6 +1589,7 @@
     var save = function (patch) {
       Object.keys(patch).forEach(function (k) { if (patch[k] === null || patch[k] === '') delete c[k]; else c[k] = patch[k]; });
       delete c.at;
+      if (key !== addrKey(r)) delete CHK[addrKey(r)];
       if (Object.keys(c).length) { c.at = localDay(); CHK[key] = c; } else delete CHK[key];
       lsSet(LS.checks, CHK);
       track('homes/check', 'Visitor recorded a home check', true);
@@ -1376,8 +1607,9 @@
       row('Pool', [['', 'Not checked'], ['no', 'No pool'], ['yes', 'Pool']], c.pool === true ? 'yes' : c.pool === false ? 'no' : '', function (v) { save({ pool: v === '' ? null : v === 'yes' }); }),
       row('HOA', [['', 'Not checked'], ['none', 'No HOA'], ['yes', 'Has HOA']], c.hoa || '', function (v) { save({ hoa: v || null }); }),
       row('Yard', [['', 'Not checked'], ['good', 'Good'], ['poor', 'Not good']], c.yard || '', function (v) { save({ yard: v || null }); }),
+      row('Listing status', [['', 'Not checked'], ['active', 'For sale'], ['pending', 'Pending'], ['sold', 'Sold or off market']], c.status || '', function (v) { save({ status: v || null }); }),
       note, url,
-      h('p', { class: 'note', text: 'Saved only on this device and used only by your filters. It doesn’t change the listing for anyone else. Count enclosed garage spaces only, not driveway or street parking.' })]);
+      h('p', { class: 'note', text: 'Saved only on this device and used only by your filters. It doesn’t change the listing for anyone else. Count enclosed garage spaces only, not driveway or street parking. Homes you mark pending or sold are hidden from your results; the list can show them again.' })]);
     paintHead();
     add(wrap, [head, body]);
     return wrap;
@@ -1393,7 +1625,10 @@
           showTract(f('tract'), { click: ll, eyebrow: 'Census tract of this home', back: { label: 'Back to the home', fn: function () { showHome(i, o); } } });
         } }, b != null ? chip(b) : null, h('span', { text: 'Tract ' + tractName(f('tract')) + (f('pct') != null ? ' · ' + fmtPct(f('pct')) : '') + ' ›' }))
       : h('p', { class: 'note', text: 'Census tract not matched. Check the address in the FFIEC geocoder.' });
-    var status = 'Active listing' + (f('seen') ? ', last seen by RentCast ' + fmtDate(f('seen')) : '') + '. Pending or contingent status isn’t in this data.';
+    var st0 = String(f('status') || '');
+    var status = (st0 ? (st0 === 'Active' ? 'Active listing' : 'RentCast status: ' + st0)
+        : 'Active for sale when the listings were refreshed' + (HOMES.updated ? ' (' + fmtDate(HOMES.updated) + ')' : '')) +
+      (f('seen') ? ', last seen by RentCast ' + fmtDate(f('seen')) : '') + '. Pending or contingent status isn’t in this data.';
     var node = h('div', { class: 'home' },
       o.back ? h('button', { class: 'back', type: 'button', onclick: o.back.fn }, '← ' + o.back.label) : null,
       h('div', { class: 'eyebrow', text: 'For sale · ' + [f('type') || 'Home', f('kind')].filter(Boolean).join(' · ') }),
@@ -1425,7 +1660,7 @@
     if (o.fly) flyTo(ll, Math.max(map.getZoom(), 15.2)); else ensureVisible(ll);
     track('homes/open', 'Home for sale opened');
   }
-  window.__naca = {
+  if (window.NACA_TEST === true) window.__naca = {
     rule: nacaRule, incomeBand: incomeBandOf, tractBand: tractBandOf, miles: miles,
     evalRow: function (r, f, C) { return evalRow(r, -1, Object.assign(filterDefaults(), f), C || null); },
     fields: function () { return Object.assign({}, HF); },
@@ -1531,13 +1766,13 @@
       incomeBlock(t),
       h('dl', { class: 'facts' },
         h('dt', { text: 'Metro area' }), h('dd', { text: msa ? msa.name : '—' }),
-        msa && msa.mfi ? [h('dt', { text: 'Area median' }), h('dd', { text: money(msa.mfi) + ' family income (FFIEC 2026 estimate)' })] : null,
+        msa && msa.mfi ? [h('dt', { text: 'Area median' }), h('dd', { text: money(msa.mfi) + ' family income (FFIEC ' + META.ffiec_year + ' estimate)' })] : null,
         h('dt', { text: 'GEOID' }), h('dd', null, t.id, gidCopy)),
       homesBox,
       o.radius ? radiusBlock() : null,
       h('div', { class: 'actions' }, shareBtn, o.address && o.point ? centerButton(o) : null,
         h('a', { href: CFG.ffiecUrl, target: '_blank', rel: 'noopener', text: 'FFIEC geocoder ↗' }),
-        h('a', { href: CFG.nacaUrl, target: '_blank', rel: 'noopener', text: 'NACA area rules ↗' })),
+        h('a', { href: CFG.workbookUrl, target: '_blank', rel: 'noopener', text: 'NACA rules (workbook) ↗' })),
       h('p', { class: 'note', text: 'Unofficial. Confirm the tract in the FFIEC geocoder and with your NACA counselor before signing a purchase contract.' }));
     fillHomes(homesBox, t, function () { setSelected(t.id); openPanel(node); });
     return node;
@@ -1874,7 +2109,7 @@
     SUG.ctl = ctl;
     var c = map ? map.getCenter() : { lng: -121.6, lat: 38.4 };
     var url = CFG.suggestUrl + '?q=' + encodeURIComponent(v) + '&limit=12&lang=en&bbox=' + CFG.suggestBbox +
-      '&lat=' + c.lat.toFixed(3) + '&lon=' + c.lng.toFixed(3) + (SUG.noLayer ? '' : '&layer=house&layer=street');
+      '&lat=' + c.lat.toFixed(1) + '&lon=' + c.lng.toFixed(1) + (SUG.noLayer ? '' : '&layer=house&layer=street');   /* map area, rounded to about 10 km */
     return fetch(url, ctl ? { signal: ctl.signal } : {}).then(function (r) {
       if (!r.ok) {
         if (r.status === 400 && !SUG.noLayer) { SUG.noLayer = true; return photon(v); }
@@ -1991,10 +2226,22 @@
     var tog = gcToggle();
     if (!tog) gcPageview();
     var sp0 = new URLSearchParams(location.search);
+    URLX.counting = counting === 'off' || counting === 'on' ? counting : '';
+    CUR_Q = sp0.get('q') || '';
     loadPrefs();
-    var linkF = filterFromUrl(sp0), linkC = centerFromUrl(sp0.get('c'));
-    if (linkF) { FS = linkF; FROM_LINK = true; track('search/opened-filter-link', 'Opened a link with home filters'); }   /* not saved unless edited */
-    if (linkC) CTR = { ll: linkC, label: 'Center from a shared link', src: 'link', at: '' };
+    var linkF = filterFromUrl(sp0), linkC = linkF ? centerFromUrl(sp0.get('c')) : null;
+    if (linkF && (activeKeys(linkF).length || linkC)) {
+      var lk = linkKey(linkF, linkC);
+      LINK = { key: lk, f: linkF, c: linkC, decided: decidedLinks().indexOf(lk) >= 0, note: false };
+      if (LINK.decided) {                       /* kept or turned down here before: this device's own filters win */
+        LINKURL = { f: linkF, c: linkC };      /* the link stays in the address, so a new Home Screen icon still gets it */
+        LINK.note = (!sameFilter(FS, linkF) || !!(linkC && (!CTR || miles(CTR.ll, linkC) > 0.1))) && decidedLinks().indexOf('n:' + lk) < 0;   /* said once per link */
+      } else {                                  /* for this visit only, until the visitor keeps them */
+        FS = normFilter(linkF); FROM_LINK = true; LINKURL = 'live';
+        if (linkC) CTR = { ll: linkC, label: 'Center from a shared link', src: 'link', at: '' };
+      }
+      track('search/opened-filter-link', 'Opened a link with home filters');
+    }
     showVisits();
     buildLegend();
     setTopH();
@@ -2049,7 +2296,7 @@
       map.keyboard.disableRotation();
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
       map.addControl(new maplibregl.AttributionControl({ compact: true,
-        customAttribution: 'U.S. Census Bureau · FFIEC 2026' }), 'bottom-right');
+        customAttribution: 'U.S. Census Bureau · FFIEC ' + (META.ffiec_year || 2026) }), 'bottom-right');
       map.addControl(new maplibregl.ScaleControl({ unit: 'imperial', maxWidth: 100 }), 'bottom-right');
       map.on('error', function (e) { if (window.console) console.warn('map:', e && e.error ? e.error.message : e); });
       map.on('load', function () {
