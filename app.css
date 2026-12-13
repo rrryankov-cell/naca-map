@@ -157,10 +157,20 @@ dl.facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; font-varian
 .pin { width: 34px; height: 44px; filter: drop-shadow(0 2px 3px rgba(17, 24, 39, 0.4)); }
 
 /* ---------- about dialog */
-dialog#about { border: 0; border-radius: 16px; padding: 0; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 40px); box-shadow: var(--shadow); color: var(--ink); }
+/* The dialog never scrolls as a whole: only .about-body scrolls, so the close button stays on screen.
+   dvh is the height actually visible on phones (100vh on iPhone includes the space under Safari's toolbar). */
+dialog#about { border: 0; border-radius: 16px; padding: 0; width: min(560px, calc(100vw - 24px)); overflow: hidden;
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  box-shadow: var(--shadow); color: var(--ink); }
+dialog#about[open] { display: flex; flex-direction: column; }
 dialog#about::backdrop { background: rgba(17, 24, 39, 0.45); }
 .about-x { margin: 0; }
-.about-body { padding: 18px 20px 20px; overflow: auto; max-height: calc(100vh - 40px); }
+.about-x .x { top: 8px; right: 8px; width: 40px; height: 40px; padding: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 1px 4px rgba(17, 24, 39, 0.18); }
+.about-body { flex: 1 1 auto; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 18px 20px 20px; }
+.about-done { margin: 16px 0 2px; }
+.about-done button { width: 100%; border: 1px solid #d1d5db; background: #fff; border-radius: 10px; padding: 11px; font-size: 15px; font-weight: 600; color: var(--ink); cursor: pointer; }
 .about-body h2 { margin: 0 32px 8px 0; font-size: 20px; }
 .about-body h3 { margin: 16px 0 6px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
 .about-body p, .about-body li { font-size: 14px; line-height: 1.5; }

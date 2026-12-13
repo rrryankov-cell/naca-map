@@ -1174,6 +1174,9 @@
       if (d.showModal) d.showModal(); else d.setAttribute('open', '');
       track('tool/about', 'About page opened');
     });
+    $('about').addEventListener('click', function (e) {     /* a tap on the dimmed area around the box closes it */
+      if (e.target === this && this.close) this.close();
+    });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('panel').hidden && !$('about').open) closePanel(); });
     document.addEventListener('click', function (e) {
       var a = e.target && e.target.closest ? e.target.closest('a[href^="http"]') : null;
