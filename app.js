@@ -31,9 +31,9 @@
     2: { label: 'Eligible Area', short: 'above 80% to 100%', color: '#2b7de9', ink: '#123f8a',
       meaning: 'Members whose household income is at or below the area median get the Priority Rate here. Higher-income members can buy here at NACA’s standard rate.' },
     3: { label: 'Above 100%', short: 'above 100%', color: '#9aa0a6', ink: '#474b50',
-      meaning: 'Only members whose household income is at or below the area median can use NACA here (at the Priority Rate).' },
+      meaning: 'Members whose household income is at or below 120% of the area median can buy here: at or below 100% gets the Priority Rate, above 100% through 120% gets NACA’s standard rate. Above 120%, NACA can’t be used here.' },
     0: { label: 'No income data', short: 'no FFIEC figure', color: '#f5871f', ink: '#8a4700',
-      meaning: 'The FFIEC publishes no income figure for this tract (often a park, airport, campus or prison). Ask your NACA counselor.' }
+      meaning: 'The FFIEC publishes no income figure for this tract (often a park, airport, campus or prison). Members whose household income is at or below 120% of the area median can still buy here (Priority Rate at or below 100%). Otherwise, ask your NACA counselor.' }
   };
   var ORDER = [1, 2, 3, 0];
   var COLOR = ['match', ['get', 'b'], 1, BANDS[1].color, 2, BANDS[2].color, 3, BANDS[3].color, BANDS[0].color];

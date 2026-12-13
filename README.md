@@ -13,10 +13,13 @@ it means under NACA's rules.
 |---|---|---|---|
 | Green | above 0, at or below 80% | Priority Area | Priority Rate for every NACA member |
 | Blue | above 80% through 100% | Eligible Area | Members at or below the area median get the Priority Rate; higher-income members can buy at NACA's standard rate |
-| Gray | above 100% | — | Only members at or below the area median can use NACA here |
-| Orange | missing | — | The FFIEC publishes no income figure for the tract |
+| Gray | above 100% | — | Members at or below 120% of the area median can buy here (Priority Rate at or below 100%, standard rate above 100% through 120%); above 120%, NACA can't be used here |
+| Orange | missing | — | The FFIEC publishes no income figure for the tract; members at or below 120% of the area median can still buy here |
 
-Rules follow NACA's Qualification Workbook (version 26.6) and https://www.naca.com/area-eligibility/.
+Rules follow NACA's Qualification Workbook, version 26.6, pages 24–25 and 31–32 (checked December 12, 2026):
+https://www.naca.com/wp-content/uploads/2025/09/Qualification-Workbook-26.6-052726.pdf
+and https://www.naca.com/area-eligibility/. Household income at or below 120% of the area median can buy in any tract;
+above 120%, only in green and blue tracts. The 120% is an income limit, not a tract color.
 This is an unofficial tool, not affiliated with NACA or the FFIEC. Confirm any property's census tract in the
 FFIEC geocoder (https://geomap.ffiec.gov/ffiecgeomap/) and with a NACA counselor before signing a purchase contract.
 

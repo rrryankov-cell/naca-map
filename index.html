@@ -17,7 +17,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<link rel="stylesheet" href="app.css?v=20261212b">
+<link rel="stylesheet" href="app.css?v=20261212c">
 </head>
 <body>
 <div id="map" role="region" aria-label="Map of census tracts colored by NACA area"></div>
@@ -57,10 +57,10 @@
     <ul class="about-bands">
       <li><span class="sw" style="--c:#16a34a"></span><span><b>Priority Area</b>: tract income at or below 80% of the area median. Every NACA member gets the Priority Rate here, whatever the household income.</span></li>
       <li><span class="sw" style="--c:#2b7de9"></span><span><b>Eligible Area</b>: above 80% through 100%. Members whose household income is at or below the area median get the Priority Rate; higher-income members can buy here at NACA's standard rate.</span></li>
-      <li><span class="sw" style="--c:#9aa0a6"></span><span><b>Above 100%</b>: only members with household income at or below the area median can use NACA here.</span></li>
-      <li><span class="sw" style="--c:#f5871f"></span><span><b>No income data</b>: the FFIEC publishes no income figure for the tract (often a park, airport, campus or prison).</span></li>
+      <li><span class="sw" style="--c:#9aa0a6"></span><span><b>Above 100%</b>: members whose household income is at or below 120% of the area median can buy here (Priority Rate at or below 100%; NACA's standard rate above 100% through 120%). Above 120%, NACA can't be used here.</span></li>
+      <li><span class="sw" style="--c:#f5871f"></span><span><b>No income data</b>: the FFIEC publishes no income figure for the tract (often a park, airport, campus or prison). Members at or below 120% of the area median can still buy here.</span></li>
     </ul>
-    <p class="small">The percentage is the FFIEC's <i>Tract Median Family Income %</i>: the tract's median family income as a percentage of the median for its metro area. The rules above follow NACA's Qualification Workbook (version 26.6) and <a href="https://www.naca.com/area-eligibility/" target="_blank" rel="noopener">naca.com/area-eligibility</a>. NACA also compares your household income with the area median; your NACA counselor confirms both.</p>
+    <p class="small">The percentage is the FFIEC's <i>Tract Median Family Income %</i>: the tract's median family income as a percentage of the median for its metro area. The rules above follow NACA's <a href="https://www.naca.com/wp-content/uploads/2025/09/Qualification-Workbook-26.6-052726.pdf" target="_blank" rel="noopener">Qualification Workbook, version 26.6</a> (pages 24–25 and 31–32, checked December 12, 2026) and <a href="https://www.naca.com/area-eligibility/" target="_blank" rel="noopener">naca.com/area-eligibility</a>. NACA also compares your household income with the area median: at or below 120%, you can buy anywhere in the metro area; above 120%, only in green and blue tracts. The 120% is an income limit, not a tract color. Your NACA counselor confirms both.</p>
 
     <h3>Important</h3>
     <p>This is an unofficial tool, not affiliated with NACA or the FFIEC. Before signing a purchase contract, confirm the property's census tract in the <a href="https://geomap.ffiec.gov/ffiecgeomap/" target="_blank" rel="noopener">FFIEC geocoder</a> and with your NACA counselor.</p>
@@ -86,6 +86,6 @@
 
 <noscript><div class="noscript">This map needs JavaScript.</div></noscript>
 <script src="vendor/maplibre-gl.js"></script>
-<script src="app.js?v=20261212b"></script>
+<script src="app.js?v=20261212c"></script>
 </body>
 </html>
