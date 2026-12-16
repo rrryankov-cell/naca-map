@@ -83,17 +83,33 @@ to a Redfin search). Tract cards list the homes for sale in that tract.
 - Data: `data/listings.json`, written by `tools/20_fetch_listings.py` from RentCast's sale-listings API (active
   single-family, condo, townhouse, 2-4 unit and manufactured listings within 12 miles of Clayton City Hall). Each
   home is matched to its census tract with the site's own tract polygons. Agent phone numbers and emails are dropped.
-- Schedule: `.github/workflows/listings.yml` runs every day. The script spreads fetches over each RentCast billing period
-  (it renews on the 12th, so the count resets at 00:00 UTC on the 13th) to stay under `LISTINGS_MONTHLY_CAP` (45 by
-  default; RentCast's free plan includes 50 requests). One fetch is one request per
-  500 listings. `data/listings-usage.json` records the period's count. To fetch now, run the workflow by hand
-  (Actions > Update homes for sale > Run workflow); the cap still applies.
+- Schedule: `.github/workflows/listings.yml` runs every day at 12:23 UTC. Each run is one of two fetches:
+  - a daily check (1 request): active listings listed in the last few days (RentCast's `daysOld`, at least 3 days and
+    more after a gap, because RentCast publishes new listings 12-24 hours late), added to the last snapshot or
+    updating it;
+  - a full refresh (1 request per 500 listings, 3 today) about weekly: every active listing, so homes that sold, went
+    pending or were withdrawn drop out. It waits while it would leave less than one request for each remaining day's
+    check, and runs at once after a daily check that returned 500 listings (the most one request can).
+  The count follows RentCast's billing period (it renews on the 12th, so the count resets at 00:00 UTC on the 13th)
+  and stays under `LISTINGS_MONTHLY_CAP`: 45 by default, since RentCast's free plan includes 50 requests (about 42 a
+  month are used). After upgrading to a paid RentCast plan, set the repository variable `LISTINGS_MONTHLY_CAP`
+  (Settings > Secrets and variables > Actions > Variables) to a little under the plan's requests; once the budget
+  covers a full refresh every remaining day, every run is a full refresh. `data/listings-usage.json` records the
+  period's count, the last fetch of each kind and the last error. To fetch now, run the workflow by hand
+  (Actions > Update homes for sale > Run workflow; mode `auto`, `new` or `full`); the cap still applies.
 - Key: the repository secret `RENTCAST_API_KEY`. It is used only inside the workflow and never committed or printed.
 - Fields: `lon, lat, price, beds, baths, sqft, lot, year, type, hoa, listed, dom, kind, address, office, tract, band,
   pct`, plus (from December 2026) `id, city, zip, status, seen` (RentCast's listing id, city, ZIP, status and
-  last-seen date). The app reads fields by name, so older files still work.
-- A refresh that comes back empty, or with fewer than 40% of the previous homes, is treated as a failure: the last
-  snapshot stays published and `last_error` in `data/listings-usage.json` says why.
+  last-seen date) and `prev, first` (the listing before this one if within a year, from RentCast's listing history;
+  the date this map first saw the home, empty for homes already listed on December 16, 2026). `updated` is the last
+  fetch of either kind, `full_updated` the last full refresh. The app reads fields by name, so older files still work.
+- New listings: the app marks a home NEW for 21 days after its listing date (`listed`, RentCast's most recent listing
+  date; `first` if that is missing), BACK when `prev` shows an earlier listing within a year, with a colored dot or a
+  ringed house and a label on the map, a tag in the list and on tract cards, and a line on the home's card. The
+  `new=3|7|14|21` filter (Listed / Newly listed) keeps only homes listed in that many days.
+- A full refresh that comes back empty, or with fewer than 40% of the previous homes, is treated as a failure: the
+  last snapshot stays published and `last_error` in `data/listings-usage.json` says why. An empty daily check is a
+  normal quiet day.
 - RentCast's sale listings have no garage, pool, pending or contingent information (status is only active or
   inactive), and HOA fees are often missing. The app treats those as unknown, never as a match.
 - To change the area, edit `CENTER`, `CENTER_LABEL` and `RADIUS_MI` at the top of `tools/20_fetch_listings.py`.
@@ -127,7 +143,7 @@ marker, the list, the tract cards and every count.
 - Checks are kept under RentCast's listing id (`id:<id>`) once the feed has one, found by address before that. A
   visitor can mark a home pending or sold; such homes are hidden unless the list's "Show them" is used.
 - Links: "Copy link to these filters" gives, for example, `?homes=1&type=sf&beds=3&baths=1.5&max=650000&over=1`
-  `&city=antioch,pittsburg&tract=g,b&dist=6&hoa=none&pool=none&garage=1&lot=5000&sqft=1400&view=confirmed&sort=new` (only the filters that
+  `&city=antioch,pittsburg&tract=g,b&dist=6&hoa=none&pool=none&garage=1&lot=5000&sqft=1400&new=7&view=confirmed&sort=new` (only the filters that
   are set). The center is added as `&c=lon,lat`, rounded to about 100 m, only if the visitor chooses it; income
   ranges and notes are never in links. Tract colors in links: `g` green, `b` blue, `x` gray, `n` no data.
 - A link's filters apply to that visit only, with "Keep as my filters" and "Use my own filters". Changes during the

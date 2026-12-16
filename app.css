@@ -318,3 +318,11 @@ button.btn-main { background: var(--ink); color: #fff; border: 1px solid var(--i
 .restore summary { cursor: pointer; font-size: 13px; color: #1d4ed8; padding: 6px 0; }
 .restore textarea { width: 100%; display: block; font: inherit; font-size: 16px; border: 1px solid #d1d5db; border-radius: 8px; padding: 7px 9px; margin: 6px 0; resize: vertical; }
 .restore input[type=file] { font-size: 13px; max-width: 100%; }
+/* new listings: marked for 3 weeks after the listing date (CFG.newDays in app.js) */
+.tag.new { background: #fae8ff; color: #86198f; }
+.nbadge { flex: none; display: inline-block; background: #c026d3; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .04em;
+  line-height: 14px; border-radius: 7px; padding: 0 6px; border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(17, 24, 39, .1); vertical-align: 1px; }
+.newline { display: flex; align-items: center; gap: 7px; margin: 2px 0 6px; font-size: 13px; font-weight: 600; color: #86198f; }
+.lg-new { cursor: default; }
+.lg-new:active { background: none; }
+.lg-new .lg-tx small { display: block; margin-left: 0; white-space: normal; }

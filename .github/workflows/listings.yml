@@ -1,18 +1,24 @@
 # Refreshes data/listings.json (homes for sale shown on the map) from RentCast.
 # The RentCast key lives only in the repository secret RENTCAST_API_KEY.
-# tools/20_fetch_listings.py keeps usage under 45 requests per RentCast billing period (the plan renews on the 12th;
-# the free plan includes 50) and spreads fetches over the period, so most daily runs end quickly without calling RentCast.
+# Every day tools/20_fetch_listings.py checks for homes newly listed (1 request) and about once a week it refreshes the
+# full list (3 requests), staying under 45 requests per RentCast billing period (the plan renews on the 12th; the free
+# plan includes 50).
 name: Update homes for sale
 
 on:
   schedule:
-    - cron: "23 12 * * *"      # every day at 12:23 UTC (4:23 a.m. in California); the script decides whether to fetch
+    - cron: "23 12 * * *"      # every day at 12:23 UTC (4:23 a.m. in California); the script decides which fetch
   workflow_dispatch:
     inputs:
       force:
-        description: "Fetch now, even if the last fetch was recent (the billing-period cap still applies)"
+        description: "Fetch now, even if the listings were already checked today (the billing-period cap still applies)"
         type: boolean
         default: true
+      mode:
+        description: "Which fetch: auto (daily check, full list when due), new (listed in the last few days, 1 request) or full (every listing, about 3 requests)"
+        type: choice
+        options: [auto, new, full]
+        default: auto
 
 permissions:
   contents: write              # commit the refreshed listings; the push itself republishes GitHub Pages
@@ -32,6 +38,8 @@ jobs:
         env:
           RENTCAST_API_KEY: ${{ secrets.RENTCAST_API_KEY }}
           FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force && '1' || '' }}
+          MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'auto' }}
+          LISTINGS_MONTHLY_CAP: ${{ vars.LISTINGS_MONTHLY_CAP }}   # unset: 45 (free plan). Raise it after upgrading the RentCast plan
         run: python3 tools/20_fetch_listings.py .
 
       - name: Save the new listings

@@ -18,6 +18,8 @@
     labelZoom: 11.2,
     homesZoom: 12,
     homesPriceZoom: 14,
+    newDays: 21,                       /* a home is marked new for 3 weeks after its listing date */
+    newColor: '#c026d3',
     nacaUrl: 'https://www.naca.com/area-eligibility/',
     workbookUrl: 'https://www.naca.com/wp-content/uploads/2025/09/Qualification-Workbook-26.6-052726.pdf',   /* NACA Qualification Workbook 26.6 */
     ffiecUrl: 'https://geomap.ffiec.gov/ffiecgeomap/',
@@ -520,26 +522,46 @@
   /* ------------------------------------------------------------ homes for sale
      data/listings.json is refreshed by a GitHub Action from RentCast (tools/20_fetch_listings.py).
      First tap on a house shows its summary; a second tap opens it on Zillow. */
-  var HOMES = { rows: [], byTract: new Map(), loading: null, on: true, sel: -1, cardFor: -1, area: null, updated: '',
+  var HOMES = { rows: [], byTract: new Map(), loading: null, on: true, sel: -1, cardFor: -1, area: null, updated: '', full: '',
     res: [], n: { match: 0, verify: 0, fail: 0 }, shown: 0, cities: [], cityName: {} };
   var HF = {};
   var HOME_SVG = '<svg viewBox="0 0 26 26" width="20" height="20" aria-hidden="true"><circle cx="13" cy="13" r="11.5" fill="#1f2937" stroke="#fff" stroke-width="2"/><path d="M13 6.2 19.6 12.6H17.6V19.4H8.4V12.6H6.4Z" fill="#fff"/><rect x="11.6" y="14.6" width="2.8" height="4.8" fill="#1f2937"/></svg>';
-  function homeIcon(fill, size) {
+  function homeIcon(fill, size, ring) {                /* ring: a colored border instead of white (new listings) */
     var r = (window.devicePixelRatio || 1) > 1 ? 2 : 1, s = size * r, k = size / 26, m = size / 2;
     var c = document.createElement('canvas'); c.width = c.height = s;
     var g = c.getContext('2d');
     g.scale(r, r);
-    g.beginPath(); g.arc(m, m, m - 1.5, 0, Math.PI * 2); g.fillStyle = fill; g.fill();
-    g.lineWidth = 2; g.strokeStyle = '#ffffff'; g.stroke();
+    g.beginPath(); g.arc(m, m, m - (ring ? 2 : 1.5), 0, Math.PI * 2); g.fillStyle = fill; g.fill();
+    g.lineWidth = ring ? 3 : 2; g.strokeStyle = ring || '#ffffff'; g.stroke();
     g.beginPath(); g.moveTo(m, 6.2 * k); g.lineTo(19.6 * k, 12.6 * k); g.lineTo(17.6 * k, 12.6 * k); g.lineTo(17.6 * k, 19.4 * k);
     g.lineTo(8.4 * k, 19.4 * k); g.lineTo(8.4 * k, 12.6 * k); g.lineTo(6.4 * k, 12.6 * k); g.closePath(); g.fillStyle = '#ffffff'; g.fill();
     g.fillStyle = fill; g.fillRect(11.6 * k, 14.6 * k, 2.8 * k, 4.8 * k);
     return { img: g.getImageData(0, 0, s, s), pixelRatio: r };
   }
+  function badgeIcon(text, fill) {                      /* the NEW or BACK label at the corner of a house */
+    var r = (window.devicePixelRatio || 1) > 1 ? 2 : 1, font = '800 9.5px -apple-system, system-ui, "Segoe UI", Roboto, Arial, sans-serif';
+    var c = document.createElement('canvas'), g = c.getContext('2d');
+    g.font = font;
+    var w = Math.ceil(g.measureText(text).width) + 11, ht = 15;
+    c.width = w * r; c.height = ht * r;
+    g = c.getContext('2d'); g.scale(r, r);
+    g.beginPath();
+    if (g.roundRect) g.roundRect(0.75, 0.75, w - 1.5, ht - 1.5, 7); else g.rect(0.75, 0.75, w - 1.5, ht - 1.5);
+    g.fillStyle = fill; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#ffffff'; g.stroke();
+    g.font = font; g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, w / 2, ht / 2 + 0.5);
+    return { img: g.getImageData(0, 0, w * r, ht * r), pixelRatio: r };
+  }
   function addHomeLayers() {
     var a = homeIcon('#1f2937', 26), q = homeIcon('#a16207', 26), b = homeIcon('#dc2626', 34);
+    var an = homeIcon('#1f2937', 26, CFG.newColor), qn = homeIcon('#a16207', 26, CFG.newColor);
+    var bn = badgeIcon('NEW', CFG.newColor), bb = badgeIcon('BACK', CFG.newColor);
     map.addImage('home', a.img, { pixelRatio: a.pixelRatio });
     map.addImage('home-q', q.img, { pixelRatio: q.pixelRatio });     /* a home that matches except for details still to check */
+    map.addImage('home-n', an.img, { pixelRatio: an.pixelRatio });   /* the same two, listed in the last CFG.newDays days */
+    map.addImage('home-qn', qn.img, { pixelRatio: qn.pixelRatio });
+    map.addImage('badge-new', bn.img, { pixelRatio: bn.pixelRatio });
+    map.addImage('badge-back', bb.img, { pixelRatio: bb.pixelRatio });
     map.addImage('home-sel', b.img, { pixelRatio: b.pixelRatio });
     var empty = { type: 'FeatureCollection', features: [] };
     map.addSource('homes', { type: 'geojson', data: homesFC() });
@@ -551,13 +573,21 @@
       'symbol-placement': 'line', 'symbol-spacing': 380, 'text-field': ['get', 'label'], 'text-font': FONT, 'text-size': 10.5,
       'text-letter-spacing': 0.1, 'text-offset': [0, -0.9], 'text-keep-upright': true },
       paint: { 'text-color': '#0f766e', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.6 } });
-    map.addLayer({ id: 'homes-dot', type: 'circle', source: 'homes', minzoom: 7.5, maxzoom: CFG.homesZoom, paint: {   /* zoomed out: small dots, not tappable */
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 2.4, 11.9, 4.2],
-      'circle-color': ['case', ['==', ['get', 'q'], 1], '#a16207', '#1f2937'],
-      'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.1 } });
+    var isNew = ['>', ['get', 'nw'], 0];
+    map.addLayer({ id: 'homes-dot', type: 'circle', source: 'homes', minzoom: 7.5, maxzoom: CFG.homesZoom,   /* zoomed out: small dots, not tappable */
+      layout: { 'circle-sort-key': ['get', 'nw'] }, paint: {                                                    /* new listings: larger, colored, on top */
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, ['case', isNew, 3.8, 2.4], 11.9, ['case', isNew, 6, 4.2]],
+      'circle-color': ['case', isNew, CFG.newColor, ['==', ['get', 'q'], 1], '#a16207', '#1f2937'],
+      'circle-stroke-color': '#ffffff', 'circle-stroke-width': ['case', isNew, 1.6, 1.1] } });
     map.addLayer({ id: 'homes-pin', type: 'symbol', source: 'homes', minzoom: CFG.homesZoom, layout: {
-      'icon-image': ['case', ['==', ['get', 'q'], 1], 'home-q', 'home'],
+      'icon-image': ['case', isNew, ['case', ['==', ['get', 'q'], 1], 'home-qn', 'home-n'], ['==', ['get', 'q'], 1], 'home-q', 'home'],
+      'symbol-sort-key': ['get', 'nw'],
       'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.7, CFG.homesZoom, 0.8, 15, 1],
+      'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+    map.addLayer({ id: 'homes-new', type: 'symbol', source: 'homes', minzoom: CFG.homesZoom, filter: isNew, layout: {
+      'icon-image': ['case', ['==', ['get', 'nw'], 2], 'badge-back', 'badge-new'], 'icon-anchor': 'bottom-left', 'icon-offset': [6, -6],
+      'symbol-sort-key': ['get', 'nw'],
+      'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.8, CFG.homesZoom, 0.9, 15, 1],
       'icon-allow-overlap': true, 'icon-ignore-placement': true } });
     map.addLayer({ id: 'homes-price', type: 'symbol', source: 'homes', minzoom: CFG.homesPriceZoom, layout: {
       'text-field': ['get', 'pl'], 'text-font': FONT, 'text-size': 11, 'text-anchor': 'top', 'text-offset': [0, 1.15], 'text-padding': 1 },
@@ -585,7 +615,7 @@
       var b = r[HF.band];
       HOMES.fcIds.push(i);
       feats.push({ type: 'Feature', properties: { i: i, b: b == null ? -1 : b, pl: priceLabel(r[HF.price]),
-        q: e.st === 'verify' ? 1 : 0, o: e.over ? 1 : 0 }, geometry: { type: 'Point', coordinates: [r[HF.lon], r[HF.lat]] } });
+        q: e.st === 'verify' ? 1 : 0, o: e.over ? 1 : 0, nw: newKind(r) }, geometry: { type: 'Point', coordinates: [r[HF.lon], r[HF.lat]] } });
     });
     return { type: 'FeatureCollection', features: feats };
   }
@@ -603,7 +633,7 @@
     }).then(function (d) {
       if (!d || !Array.isArray(d.rows) || !Array.isArray(d.fields)) return HOMES;
       HF = {}; d.fields.forEach(function (f, i) { HF[f] = i; });
-      HOMES.rows = d.rows; HOMES.area = d.area || null; HOMES.updated = d.updated || '';
+      HOMES.rows = d.rows; HOMES.area = d.area || null; HOMES.updated = d.updated || ''; HOMES.full = d.full_updated || d.updated || '';
       HOMES.byTract = new Map();
       var cc = {};
       d.rows.forEach(function (r, i) {
@@ -618,15 +648,16 @@
       HOMES.cities = Object.keys(cc).map(function (k) { return cc[k]; }).sort(function (a, b) { return a.name < b.name ? -1 : 1; });
       HOMES.cityName = {}; HOMES.cities.forEach(function (c) { HOMES.cityName[c.key] = c.name; });
       recompute();
-      var row = $('lg-homes');
+      var row = $('lg-homes'), nrow = $('lg-new');
       if (row && HOMES.rows.length) row.hidden = false;
+      if (nrow && HOMES.rows.length) nrow.hidden = false;
       return HOMES;
     }).catch(function () { return HOMES; });
     return HOMES.loading;
   }
   function homesVisibility() {
     if (!map) return;
-    ['homes-dot', 'homes-pin', 'homes-price', 'homes-sel', 'fring-line', 'fring-label', 'fcenter-dot'].forEach(function (id) {
+    ['homes-dot', 'homes-pin', 'homes-new', 'homes-price', 'homes-sel', 'fring-line', 'fring-label', 'fcenter-dot'].forEach(function (id) {
       if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', HOMES.on ? 'visible' : 'none');
     });
   }
@@ -639,7 +670,7 @@
   function selHome(i) { HOMES.sel = i; if (map) setF('homes-sel', ['==', ['get', 'i'], i]); }
   function homeAt(pt) {
     if (!HOMES.on || !map.getLayer('homes-pin')) return -1;
-    var pad = 14, fs = map.queryRenderedFeatures([[pt.x - pad, pt.y - pad], [pt.x + pad, pt.y + pad]], { layers: ['homes-sel', 'homes-pin'] });
+    var pad = 14, fs = map.queryRenderedFeatures([[pt.x - pad, pt.y - pad], [pt.x + pad, pt.y + pad]], { layers: ['homes-sel', 'homes-new', 'homes-pin'] });
     var best = -1, bd = Infinity;
     fs.forEach(function (f) {
       var p = map.project(f.geometry.coordinates), d = (p.x - pt.x) * (p.x - pt.x) + (p.y - pt.y) * (p.y - pt.y);
@@ -661,6 +692,25 @@
   }
   function nf(n) { return Number(n).toLocaleString('en-US'); }
   function localDay() { var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
+  /* ---- new listings: listed on the market (RentCast's listing date; the date this map first saw the home if that's
+     missing) within CFG.newDays days of the visitor's own date. A home with an earlier listing within a year (prev) is
+     back on the market. */
+  function dayNum(s) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null; }
+  function todayNum() { var d = new Date(); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5; }
+  function listedOn(r) { return (HF.listed != null && r[HF.listed]) || (HF.first != null && r[HF.first]) || ''; }
+  function newAge(r) { var d = dayNum(listedOn(r)); return d == null ? null : Math.max(0, todayNum() - d); }
+  function newKind(r) {                                   /* 0 not new, 1 new listing, 2 back on the market */
+    var a = newAge(r);
+    if (a == null || a > CFG.newDays) return 0;
+    return HF.prev != null && r[HF.prev] ? 2 : 1;
+  }
+  function agoText(a) { return a === 0 ? 'today' : a === 1 ? 'yesterday' : a + ' days ago'; }
+  function newTag(r) {
+    var k = newKind(r);
+    return k ? h('span', { class: 'tag new', text: (k === 2 ? 'Back on market · ' : 'New · ') + agoText(newAge(r)) }) : null;
+  }
+  var FRESH = [[0, 'Any time'], [3, '3 days'], [7, '1 week'], [14, '2 weeks'], [21, '3 weeks']];
+  function freshLabel(d) { return d === 7 ? 'week' : d === 3 ? '3 days' : d === 14 ? '2 weeks' : d === 21 ? '3 weeks' : d + ' days'; }
   function homeFacts(r) {
     var f = function (k) { return r[HF[k]]; };
     return [f('beds') != null ? f('beds') + ' bd' : null, f('baths') != null ? f('baths') + ' ba' : null,
@@ -693,9 +743,9 @@
   HTYPES.forEach(function (t) { TYPE_OF[t[1]] = t[0]; TYPE_NAME[t[0]] = t[2]; });
   var TRACT_CODE = { g: 1, b: 2, x: 3, n: 0 }, TRACT_LETTER = { 1: 'g', 2: 'b', 3: 'x', 0: 'n' };
   var CRIT_LABEL = { type: 'home type', city: 'city', beds: 'bedrooms', baths: 'bathrooms', price: 'price', tract: 'tract color',
-    dist: 'distance', hoa: 'HOA', garage: 'garage', pool: 'pool', lot: 'lot size', sqft: 'home size', gone: 'your status check' };
+    dist: 'distance', hoa: 'HOA', garage: 'garage', pool: 'pool', lot: 'lot size', sqft: 'home size', gone: 'your status check', fresh: 'listing date' };
   var CRIT_SHORT = { type: 'type', city: 'city', beds: 'beds', baths: 'baths', price: 'price', tract: 'tract', dist: 'location',
-    hoa: 'HOA', garage: 'garage', pool: 'pool', lot: 'lot', sqft: 'size', gone: 'status' };
+    hoa: 'HOA', garage: 'garage', pool: 'pool', lot: 'lot', sqft: 'size', gone: 'status', fresh: 'listed' };
   var IB = ['', 'le100', 'le120', 'gt120'];
   var FS = filterDefaults(), CTR = null, INC = {}, CHK = {}, SAVED = { items: [], cur: '' };
   var FROM_LINK = false, PICK = false, LAST_ADDR = null, LIST_N = 50;
@@ -706,7 +756,8 @@
 
   function filterDefaults() {
     return { types: [], cities: [], beds: 0, baths: 0, max: 0, over: false, tracts: [], dist: 0,
-      hoa: '', garage: 0, pool: '', lot: 0, sqft: 0, view: 'verify', sort: 'price', gone: 'hide' };   /* gone: homes the visitor marked pending or sold */
+      hoa: '', garage: 0, pool: '', lot: 0, sqft: 0, view: 'verify', sort: 'price', gone: 'hide', fresh: 0 };   /* gone: homes the visitor marked pending or sold */
+                                                       /* fresh: listed in the last N days (0 = any time); keep it last, see linkKey */
   }
   function arr(v) { return Array.isArray(v) ? v : []; }
   function uniq(a) { return a.filter(function (x, i) { return a.indexOf(x) === i; }); }
@@ -732,6 +783,7 @@
     f.view = o.view === 'confirmed' ? 'confirmed' : 'verify';
     f.sort = ['price', 'dist', 'new', 'lot'].indexOf(o.sort) >= 0 ? o.sort : 'price';
     f.gone = o.gone === 'show' ? 'show' : 'hide';
+    f.fresh = [3, 7, 14, 21].indexOf(Number(o.fresh)) >= 0 ? Number(o.fresh) : 0;
     return f;
   }
   function sameFilter(a, b) { return JSON.stringify(normFilter(a)) === JSON.stringify(normFilter(b)); }
@@ -740,6 +792,7 @@
     if (f.types.length) k.push('type'); if (f.cities.length) k.push('city'); if (f.beds) k.push('beds'); if (f.baths) k.push('baths');
     if (f.max) k.push('price'); if (f.tracts.length) k.push('tract'); if (f.dist) k.push('dist'); if (f.hoa) k.push('hoa');
     if (f.garage) k.push('garage'); if (f.pool) k.push('pool'); if (f.lot) k.push('lot'); if (f.sqft) k.push('sqft');
+    if (f.fresh) k.push('fresh');
     return k;
   }
   function validLL(ll) {
@@ -770,15 +823,15 @@
   function storeSaved() { lsSet(LS.saved, { v: 1, cur: SAVED.cur, items: SAVED.items }); }
 
   /* URL: ?homes=1&type=sf&beds=3&baths=1.5&max=650000&over=1&city=antioch,pittsburg&tract=g,b&dist=6&hoa=none&pool=none
-     &garage=1&lot=5000&sqft=1400&view=confirmed&sort=new[&c=lon,lat]. Income bands and notes are never put in links. */
-  var FKEYS = ['type', 'city', 'beds', 'baths', 'max', 'over', 'tract', 'dist', 'hoa', 'garage', 'pool', 'lot', 'sqft', 'view', 'sort'];
+     &garage=1&lot=5000&sqft=1400&new=7&view=confirmed&sort=new[&c=lon,lat]. Income bands and notes are never put in links. */
+  var FKEYS = ['type', 'city', 'beds', 'baths', 'max', 'over', 'tract', 'dist', 'hoa', 'garage', 'pool', 'lot', 'sqft', 'new', 'view', 'sort'];
   function filterFromUrl(sp) {
     if (!sp.has('homes') && !FKEYS.some(function (k) { return sp.has(k); })) return null;
     var list = function (k) { return (sp.get(k) || '').split(',').map(function (s) { return s.trim().toLowerCase(); }).filter(Boolean); };
     return normFilter({ types: list('type'), cities: list('city'), beds: sp.get('beds'), baths: sp.get('baths'), max: sp.get('max'),
       over: sp.get('over') === '1', tracts: list('tract').map(function (c) { return TRACT_CODE[c]; }), dist: sp.get('dist'),
       hoa: sp.get('hoa'), garage: sp.get('garage'), pool: sp.get('pool'), lot: sp.get('lot'), sqft: sp.get('sqft'),
-      view: sp.get('view'), sort: sp.get('sort') });
+      fresh: sp.get('new'), view: sp.get('view'), sort: sp.get('sort') });
   }
   function centerFromUrl(v) {
     var m = String(v || '').match(/^\s*(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,2}(?:\.\d+)?)\s*$/);
@@ -801,6 +854,7 @@
     if (f.pool) p.push('pool=none');
     if (f.lot) p.push('lot=' + f.lot);
     if (f.sqft) p.push('sqft=' + f.sqft);
+    if (f.fresh) p.push('new=' + f.fresh);
     if (f.view !== 'verify') p.push('view=' + f.view);
     if (f.sort !== 'price') p.push('sort=' + f.sort);
     if (c) p.push('c=' + Number(c[0]).toFixed(3) + ',' + Number(c[1]).toFixed(3));   /* rounded to about 100 m */
@@ -809,7 +863,11 @@
   function filterLink(withCenter) { return BASE + '?' + filterParams(FS, withCenter && CTR ? CTR.ll : null).join('&'); }
   /* Links this device already kept or turned down are remembered, so a Home Screen icon made from a link uses the
      visitor's own filters from then on. "Use the link's filters" brings the link back for a visit. */
-  function linkKey(f, c) { return JSON.stringify([normFilter(f), c ? [Number(c[0]).toFixed(3), Number(c[1]).toFixed(3)] : null]); }
+  function linkKey(f, c) {
+    var n = normFilter(f);
+    if (!n.fresh) delete n.fresh;                        /* added Dec 2026: links decided before then keep the same key */
+    return JSON.stringify([n, c ? [Number(c[0]).toFixed(3), Number(c[1]).toFixed(3)] : null]);
+  }
   function decidedLinks() { var a = lsGet(LS.links, []); return Array.isArray(a) ? a.filter(function (x) { return typeof x === 'string'; }) : []; }
   function rememberLink() {
     var a = decidedLinks();
@@ -948,6 +1006,7 @@
     if (f.pool === 'none') need('pool', ck.pool === true ? false : ck.pool === false ? true : null);
     if (f.lot) need('lot', g('lot') == null ? null : g('lot') >= f.lot);
     if (f.sqft) need('sqft', g('sqft') == null ? null : g('sqft') >= f.sqft);
+    if (f.fresh) { var ag = newAge(r); need('fresh', ag != null && ag <= f.fresh); }   /* no listing date: not counted as new */
     var marked = ck.status === 'pending' || ck.status === 'sold' ? ck.status : '';
     if (marked && f.gone !== 'show') fail.push('gone');                /* the visitor found it is no longer for sale */
     return { i: i, fail: fail, unk: unk, over: over, d: d, gone: marked, st: fail.length ? 'fail' : (unk.length ? 'verify' : 'match') };
@@ -966,6 +1025,7 @@
       var act = activeKeys(FS).length > 0, pinZ = act && HOMES.shown <= 250 ? 9 : CFG.homesZoom;   /* fewer homes: houses from farther out */
       if (map.getLayer('homes-dot')) map.setLayerZoomRange('homes-dot', 7.5, pinZ);
       if (map.getLayer('homes-pin')) map.setLayerZoomRange('homes-pin', pinZ, 24);
+      if (map.getLayer('homes-new')) map.setLayerZoomRange('homes-new', pinZ, 24);
       if (map.getLayer('homes-price')) map.setLayerZoomRange('homes-price', act && HOMES.shown <= 80 ? 12.5 : CFG.homesPriceZoom, 24);
     }
     if (HOMES.sel >= 0 && !isShown(HOMES.sel)) selHome(-1);   /* never leave a red marker on a home the filters hide */
@@ -986,6 +1046,12 @@
   function homesUI() {
     var total = HOMES.rows.length, act = activeKeys(FS).length || HOMES.n.fail, sub = $('lg-homes-sub'), btn = $('homes-btn');
     if (sub && total) sub.textContent = act ? nf(HOMES.shown) + ' of ' + nf(total) + ' match your filters' : nf(total) + ' around Concord and Clayton';
+    var nsub = $('lg-new-sub');
+    if (nsub && total) {
+      var nn = 0;
+      HOMES.res.forEach(function (e) { if (isShown(e.i) && newKind(HOMES.rows[e.i])) nn++; });
+      nsub.textContent = 'Listed in the last ' + freshLabel(CFG.newDays) + ' · ' + nf(nn) + (act ? ' of your matches' : ' in all');
+    }
     if (btn && total) {
       btn.hidden = false;
       var parts = [h('span', { svg: HOME_SVG }), h('span', { class: 'hb-t', text: 'Homes' })];
@@ -1011,6 +1077,7 @@
     if (f.pool) s.push('No pool');
     if (f.lot) s.push('Lot ' + nf(f.lot) + '+ sq ft');
     if (f.sqft) s.push(nf(f.sqft) + '+ sq ft');
+    if (f.fresh) s.push('Listed in the last ' + freshLabel(f.fresh));
     return s;
   }
   function failText(k, f) {
@@ -1018,7 +1085,8 @@
       beds: 'fewer than ' + f.beds + ' bedrooms', baths: 'fewer than ' + f.baths + ' bathrooms', price: 'above ' + priceLabel(f.max),
       tract: 'not in your tract colors', dist: 'more than ' + f.dist + ' mi from your center', hoa: 'has an HOA',
       garage: 'fewer than ' + f.garage + ' garage spaces', pool: 'has a pool', lot: 'lot under ' + nf(f.lot) + ' sq ft',
-      sqft: 'under ' + nf(f.sqft) + ' sq ft', gone: 'you marked it pending or sold' }[k] || CRIT_LABEL[k];
+      sqft: 'under ' + nf(f.sqft) + ' sq ft', gone: 'you marked it pending or sold',
+      fresh: 'listed more than ' + (f.fresh === 7 ? 'a week' : freshLabel(f.fresh)) + ' ago' }[k] || CRIT_LABEL[k];
   }
 
   /* ---- results list */
@@ -1028,14 +1096,15 @@
     var key = {
       price: function (i) { return R[i][HF.price]; },
       dist: function (i) { var d = HOMES.res[i].d; return d == null ? Infinity : d; },
-      new: function (i) { var t = Date.parse(R[i][HF.listed] || ''); return isNaN(t) ? Infinity : -t; },
+      new: function (i) { var d = dayNum(listedOn(R[i])); return d == null ? Infinity : -d; },   /* same date as the NEW mark */
       lot: function (i) { var l = R[i][HF.lot]; return l == null ? Infinity : -l; }
     }[s];
     ids.sort(function (a, b) { var x = key(a), y = key(b); return (x === y ? 0 : (x < y ? -1 : 1)) || R[a][HF.price] - R[b][HF.price]; });
     return ids;
   }
   function homeRow(i, back, ev) {
-    var r = HOMES.rows[i], e = HOMES.res[i], b = r[HF.band], tags = [];
+    var r = HOMES.rows[i], e = HOMES.res[i], b = r[HF.band], tags = [], nt = newTag(r);
+    if (nt) tags.push(nt);
     if (e && e.over) tags.push(h('span', { class: 'tag over', text: 'Above budget' }));
     if (e && e.st === 'verify') tags.push(h('span', { class: 'tag q', text: 'Check ' + listWords(e.unk.map(function (k) { return CRIT_SHORT[k]; })) }));
     if (e && e.d != null) tags.push(h('span', { class: 'tag', text: e.d.toFixed(1) + ' mi' }));
@@ -1122,6 +1191,8 @@
       if (HOMES.n.verify) sub.push(nf(HOMES.n.verify) + (FS.view === 'verify' ? ' need a check (amber)' : ' more need a check (hidden)'));
       sub.push('out of ' + nf(total));
     }
+    var nNew = ids.filter(function (i) { return newKind(HOMES.rows[i]); }).length;
+    if (nNew) sub.push(nf(nNew) + ' new in the last ' + freshLabel(CFG.newDays));
     var chipsRow = act.length ? h('div', { class: 'fchips' }, filterSummary(FS).map(function (s) { return h('span', { class: 'fchip', text: s }); })) : null;
     var linkBox = h('div', { class: 'copybox', hidden: true });
     var copyBtn = h('button', { type: 'button', text: 'Copy link to these filters' });
@@ -1177,6 +1248,8 @@
         segBar([['price', 'Price'], ['dist', 'Distance'], ['new', 'Newest'], ['lot', 'Largest lot']], FS.sort, function (v) {
           setFilter(Object.assign({}, FS, { sort: v })); track('homes/sort-' + v, 'Homes list sorted'); renderHomesList();
         }, 'Sort the homes')) : null,
+      h('div', { class: 'hl-row' }, h('span', { class: 'lbl', text: 'Listed' }),
+        segBar(FRESH, FS.fresh, function (v) { setFilter(Object.assign({}, FS, { fresh: v })); renderHomesList(); }, 'Listed in the last')),
       coverageNotes().map(function (t) { return h('p', { class: 'note warn', text: t }); }),
       ids.length ? rows : h('div', { class: 'empty' }, h('p', { text: emptyText() }),
         FS.view === 'confirmed' && HOMES.n.verify ? h('button', { type: 'button', onclick: function () {
@@ -1186,8 +1259,9 @@
       goneSwitch(),
       h('div', { class: 'actions' }, ids.length ? showMap : null, copyBtn),
       linkBox,
-      h('p', { class: 'note', text: 'Listings: ' + (a && a.label ? a.label : 'around Concord and Clayton') + ', active for sale' +
-        (HOMES.updated ? ', updated ' + fmtStamp(HOMES.updated) : '') + ', from RentCast. Outside that area this free version has no listings, ' +
+      h('p', { class: 'note', text: 'Listings: ' + (a && a.label ? a.label : 'around Concord and Clayton') + ', active for sale, from RentCast. New listings are checked every morning' +
+        (HOMES.updated ? ' (last ' + fmtStamp(HOMES.updated) + ')' : '') + ' and marked NEW for ' + freshLabel(CFG.newDays) + '; the full list, which drops homes no longer for sale, is refreshed about weekly' +
+        (HOMES.full ? ' (last ' + fmtStamp(HOMES.full) + ')' : '') + '. Outside that area this free version has no listings, ' +
         'which doesn’t mean nothing is for sale there. Pending and contingent status isn’t in this data; confirm on Zillow or with the listing agent.' }));
     openPanel(node);
     $('panel').classList.remove('tall');
@@ -1356,6 +1430,8 @@
         toggleChips(cityOpts, FS.cities, function (v) { change({ cities: v }); }, 'Cities')),
       sec('Tract colors', 'None selected means every color. Gray tracts are open to NACA buyers at or below 120% of the area median.',
         toggleChips(bandOpts, FS.tracts, function (v) { change({ tracts: v }); }, 'Tract colors')),
+      sec('Newly listed', 'Homes put on the market in the last few days or weeks. On the map, new listings are marked NEW for ' + freshLabel(CFG.newDays) + ', or BACK when a home returns to the market.',
+        segBar(FRESH, FS.fresh, function (v) { change({ fresh: v }); }, 'Listed in the last')),
       sec('Distance from your center', null,
         h('div', { class: 'seg-row' }, distSeg, distCustom),
         centerBox),
@@ -1614,6 +1690,13 @@
     add(wrap, [head, body]);
     return wrap;
   }
+  function newLine(r) {
+    var k = newKind(r), a = newAge(r), d = listedOn(r);
+    if (!k) return null;
+    return h('div', { class: 'newline' }, h('span', { class: 'nbadge', text: k === 2 ? 'BACK' : 'NEW' }),
+      h('span', { text: (k === 2 ? 'Back on the market ' : 'Listed ') + agoText(a) + (d ? ' (' + fmtDate(d) + ')' : '') +
+        (k === 2 ? '. Listed before on ' + fmtDate(r[HF.prev]) + '.' : '') }));
+  }
   function showHome(i, o) {
     o = o || {};
     var r = HOMES.rows[i];
@@ -1634,6 +1717,7 @@
       h('div', { class: 'eyebrow', text: 'For sale · ' + [f('type') || 'Home', f('kind')].filter(Boolean).join(' · ') }),
       h('div', { class: 'home-price' + (e && e.over ? ' over' : ''), text: money(f('price')) }),
       e && e.over ? h('span', { class: 'tag over', text: 'Above your budget' }) : null,
+      newLine(r),
       h('div', { class: 'home-facts', text: homeFacts(r) }),
       h('div', { class: 'home-addr', text: addr }),
       h('div', { class: 'hstat', id: 'home-status', hidden: true }),
@@ -1650,8 +1734,9 @@
         h('a', { class: 'btn-main', href: zillowUrl(addr), target: '_blank', rel: 'noopener', text: 'Open on Zillow ↗' }),
         h('a', { href: redfinUrl(addr), target: '_blank', rel: 'noopener', text: 'Find on Redfin ↗' }),
         o.back && /homes list/.test(o.back.label) ? null : h('button', { type: 'button', onclick: function () { showHomesList(); } }, 'All homes')),
-      h('p', { class: 'note', text: 'Tap the house again to open it on Zillow. Listing details come from RentCast' +
-        (HOMES.updated ? ', updated ' + fmtDate(HOMES.updated) : '') + ', and can be a day or two behind. Confirm with the listing agent.' }));
+      h('p', { class: 'note', text: 'Tap the house again to open it on Zillow. Listing details come from RentCast: new listings are checked every morning' +
+        (HOMES.updated ? ' (last ' + fmtDate(HOMES.updated) + ')' : '') + ', and the full list, which drops homes no longer for sale, about weekly' +
+        (HOMES.full ? ' (last ' + fmtDate(HOMES.full) + ')' : '') + '. Details can be a day or two behind; confirm with the listing agent.' }));
     selHome(isShown(i) ? i : -1);
     openPanel(node);
     $('panel').classList.remove('tall');
@@ -1667,6 +1752,10 @@
     state: function () { return JSON.parse(JSON.stringify({ fs: FS, center: CTR, shown: HOMES.shown, n: HOMES.n, total: HOMES.rows.length,
       sel: HOMES.sel, card: HOMES.cardFor, fromLink: FROM_LINK, saved: SAVED, income: INC })); },
     listIds: function () { return sortedShown(); }, mapIds: function () { return (HOMES.fcIds || []).slice(); },
+    newKind: function (i) { return newKind(HOMES.rows[i]); }, newAge: function (i) { return newAge(HOMES.rows[i]); },
+    features: function () { return homesFC().features.map(function (f) { return f.properties; }); },
+    mapHas: function (what, id) { return !!(map && (what === 'image' ? map.hasImage(id) : map.getLayer(id))); },
+    showHome: function (i) { showHome(i); }, flyTo: function (c, z) { if (map) map.jumpTo({ center: c, zoom: z }); },
     link: function (withCenter) { return filterLink(!!withCenter); }
   };
   /* How much of a tract the listing area covers: 'in', 'part' or 'out'. Outside, the map says nothing about homes for sale. */
@@ -2199,6 +2288,9 @@
       track('tool/homes-toggle', 'Homes for sale shown or hidden');
     });
     body.appendChild(hrow);
+    body.appendChild(h('div', { id: 'lg-new', class: 'lg-row lg-new', hidden: true },
+      h('span', { class: 'nbadge', text: 'NEW' }),
+      h('span', { class: 'lg-tx' }, h('b', { text: 'New listings' }), h('small', { id: 'lg-new-sub', text: '' }))));
     $('lg-head').addEventListener('click', function () {
       var closed = $('legend').classList.toggle('closed');
       $('lg-head').setAttribute('aria-expanded', String(!closed));
