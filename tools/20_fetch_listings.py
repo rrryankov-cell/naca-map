@@ -182,7 +182,7 @@ def decide(usage, now, cap, force, mode="auto", have_ids=True):
         hours = (now - last).total_seconds() / 3600
         if hours < MIN_HOURS:
             return None, f"last try {hours:.0f} hours ago; the listings are checked once a day", usage
-    last_full = parse_time(usage.get("last_full") or usage.get("last_fetch"))   # before Dec 16, 2026 every fetch was full
+    last_full = parse_time(usage.get("last_full") or (usage.get("last_fetch") if not usage.get("last_mode") else None))
     full_due = (not have_ids or not last_full or bool(usage.get("full_due"))
                 or (now - last_full).total_seconds() >= (FULL_EVERY_DAYS * 24 - 3) * 3600)   # 3 h: GitHub starts late
     runs_left = max(1, math.ceil((end - now).total_seconds() / 86400))           # daily runs left, this one included
@@ -406,7 +406,10 @@ def main(argv, env=None, opener=urllib.request.urlopen, now=None, sleep=time.sle
     prev = load_json(out_path, {})
     prev_rows = snapshot_rows(prev)
     have_ids = "id" in (prev.get("fields") or []) and any(r[I_ID] for r in prev_rows)
-    kind, note, usage = decide(load_json(usage_path, {}), now, cap, force, mode, have_ids)
+    usage0 = load_json(usage_path, {})
+    if not usage0.get("last_full") and prev.get("rows"):
+        usage0["last_full"] = prev.get("full_updated") or prev.get("updated")   # files from before the daily check
+    kind, note, usage = decide(usage0, now, cap, force, mode, have_ids)
     if not kind:
         print("Skipping this run:", note)
         return 0
