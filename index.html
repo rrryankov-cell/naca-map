@@ -17,7 +17,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<link rel="stylesheet" href="app.css?v=20261216a">
+<link rel="stylesheet" href="app.css?v=20261217a">
 </head>
 <body>
 <div id="map" role="region" aria-label="Map of census tracts colored by NACA area"></div>
@@ -33,7 +33,7 @@
       </button>
       <ul id="sug" role="listbox" aria-label="Suggestions" hidden></ul>
     </form>
-    <div class="brand"><b>NACA Tract Map</b><span class="region">Northern California</span><span class="sp"></span><button id="homes-btn" class="pillbtn" type="button" hidden>Homes</button><button id="about-btn" class="linkbtn" type="button">About</button></div>
+    <div class="brand"><b>NACA Tract Map</b><span class="region">Northern California</span><span class="sp"></span><button id="homes-btn" class="pillbtn" type="button" hidden>Homes</button><button id="filters-btn" class="pillbtn fbtn" type="button" hidden aria-label="Filter homes">Filters</button><button id="about-btn" class="linkbtn" type="button">About</button></div>
   </header>
   <section id="panel" class="panel" hidden aria-live="polite">
     <button id="panel-x" class="x" type="button" aria-label="Close and clear the search">&times;</button>
@@ -63,7 +63,7 @@
     <p class="small">The percentage is the FFIEC's <i>Tract Median Family Income %</i>: the tract's median family income as a percentage of the median for its metro area. The rules come from NACA's <a href="https://www.naca.com/wp-content/uploads/2025/09/Qualification-Workbook-26.6-052726.pdf" target="_blank" rel="noopener">Qualification Workbook, version 26.6</a> (printed pages 22, 24–25 and 31–32; checked December 12, 2026): with household income at or below 120% of the area median you can buy anywhere in the metro area; above 120%, only in tracts at or below 100% (green and blue). The 120% is an income limit, not a tract color. The workbook's rate chart (page 25) has no row for income above 100% through 120% in a tract above 100%; its text allows that purchase and gives the Priority Rate only at or below 100% or in Priority Areas, so the map shows NACA's standard rate there. Your NACA counselor confirms your income and rate. NACA's <a href="https://www.naca.com/area-eligibility/" target="_blank" rel="noopener">area eligibility page</a> explains Priority Members (household income at or below the area median) and asks you to confirm each address in the FFIEC geocoder before signing a contract.</p>
 
     <h3>Homes for sale and filters</h3>
-    <p class="small">Tap <b>Homes</b> at the top to list the homes for sale and filter them by type, bedrooms, bathrooms, price, city, tract color, distance from a center you choose, HOA, garage, pool, size and listing date. Every filter starts open, so nothing is hidden until you choose it. The same filters drive the houses on the map, the list and the homes shown on tract cards.</p>
+    <p class="small">Tap <b>Homes</b> at the top to list the homes for sale, and <b>Filters</b> next to it, from any screen, to choose them by type, bedrooms, bathrooms, price, city, tract color, distance from a center you choose, HOA, garage, pool, size and listing date. Every filter starts open, so nothing is hidden until you choose it. The same filters drive the houses on the map, the list and the homes shown on tract cards.</p>
     <p class="small">The listing data has no garage or pool details, and HOA fees are often missing. When a filter depends on a detail that isn't known, the home is marked <i>needs a check</i> (an amber house) instead of being counted as a match. You can record what you find on each home's card (including that a home is pending or sold, which hides it), choose <i>Confirmed only</i> to hide homes that still need a check, and save searches with your own names. Saved searches can be backed up and restored.</p>
     <p class="small"><b>New listings.</b> Every morning the map checks for homes newly put on the market, and about once a week it rechecks the full list, which removes homes that sold, went pending or were withdrawn. A home listed in the last three weeks is marked <span class="nbadge">NEW</span> on the map and in the list, or <span class="nbadge">BACK</span> when it returns to the market within a year of an earlier listing. <i>Listed</i> in the homes list (or <i>Newly listed</i> among the filters) shows only the homes listed in the last 3 days, week, 2 weeks or 3 weeks.</p>
     <p class="small">A link with filters applies them to that visit only; "Keep as my filters" saves them. Once you have kept or turned down a link's filters, opening the same link again (for example from a Home Screen icon) shows your own filters, with a button to use the link's.</p>
@@ -96,6 +96,6 @@
 
 <noscript><div class="noscript">This map needs JavaScript.</div></noscript>
 <script src="vendor/maplibre-gl.js"></script>
-<script src="app.js?v=20261216a"></script>
+<script src="app.js?v=20261217a"></script>
 </body>
 </html>

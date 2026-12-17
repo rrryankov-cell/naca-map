@@ -215,6 +215,12 @@ dialog#about::backdrop { background: rgba(17, 24, 39, 0.45); }
 @media (max-width: 399px) { .brand .region { display: none; } }   /* room for the Homes button on smaller phones */
 .hb-s { white-space: pre; margin: 0 -5px; }              /* the spaces around the dot replace the button's gap */
 @media (max-width: 359px) { .pillbtn.has-n .hb-t, .pillbtn.has-n .hb-s { display: none; } }
+/* Filters button: always in the top bar once homes load. The region label makes room for it. */
+.brand.homes-on .region { display: none; }
+@media (max-width: 399px) { .fbtn .fb-t { display: none; } .fbtn { padding: 2px 3px; } }
+@media (max-width: 359px) { #homes-btn .hb-t { display: none; } #homes-btn { padding-right: 3px; } #homes-btn.has-n { padding-right: 9px; } }
+@media (max-width: 439px) { .brand.long-n .fbtn .fb-t { display: none; } .brand.long-n .fbtn { padding: 2px 3px; } }   /* 4-digit counts */
+@media (max-width: 374px) { .brand.long-n #homes-btn .hb-t, .brand.long-n #homes-btn .hb-s { display: none; } }
 @media (max-width: 699px) { #panel.tall { max-height: 74vh; max-height: 74dvh; } }
 button.btn-main { background: var(--ink); color: #fff; border: 1px solid var(--ink); border-radius: 8px; padding: 7px 12px; font-weight: 650; cursor: pointer; font-size: 13.5px; }
 .fchips { display: flex; flex-wrap: wrap; gap: 5px; margin: 2px 0 10px; }

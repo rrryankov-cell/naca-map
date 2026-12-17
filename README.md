@@ -116,7 +116,8 @@ to a Redfin search). Tract cards list the homes for sale in that tract.
 
 ## Home filters (for every visitor)
 
-**Homes** in the top bar opens the list of homes for sale. Every filter starts open, so a new visitor sees every
+**Homes** in the top bar opens the list of homes for sale, and **Filters** next to it opens the filter editor from any screen
+(map, list, a home's card); on screens under 400 px it shows only its icon. Every filter starts open, so a new visitor sees every
 listed home. One evaluation in `app.js` (`evalHome`) drives the houses on the map, the price labels, the selected
 marker, the list, the tract cards and every count.
 

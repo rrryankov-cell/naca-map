@@ -525,6 +525,7 @@
   var HOMES = { rows: [], byTract: new Map(), loading: null, on: true, sel: -1, cardFor: -1, area: null, updated: '', full: '',
     res: [], n: { match: 0, verify: 0, fail: 0 }, shown: 0, cities: [], cityName: {} };
   var HF = {};
+  var FILTER_SVG = '<svg viewBox="0 0 26 26" width="20" height="20" aria-hidden="true"><circle cx="13" cy="13" r="11.5" fill="#1f2937" stroke="#fff" stroke-width="2"/><path d="M7.5 9h11M7.5 13h11M7.5 17h11" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/><circle cx="10.4" cy="9" r="1.9" fill="#1f2937" stroke="#fff" stroke-width="1.4"/><circle cx="15.6" cy="13" r="1.9" fill="#1f2937" stroke="#fff" stroke-width="1.4"/><circle cx="11.6" cy="17" r="1.9" fill="#1f2937" stroke="#fff" stroke-width="1.4"/></svg>';
   var HOME_SVG = '<svg viewBox="0 0 26 26" width="20" height="20" aria-hidden="true"><circle cx="13" cy="13" r="11.5" fill="#1f2937" stroke="#fff" stroke-width="2"/><path d="M13 6.2 19.6 12.6H17.6V19.4H8.4V12.6H6.4Z" fill="#fff"/><rect x="11.6" y="14.6" width="2.8" height="4.8" fill="#1f2937"/></svg>';
   function homeIcon(fill, size, ring) {                /* ring: a colored border instead of white (new listings) */
     var r = (window.devicePixelRatio || 1) > 1 ? 2 : 1, s = size * r, k = size / 26, m = size / 2;
@@ -1059,6 +1060,15 @@
       btn.replaceChildren.apply(btn, parts);                     /* never pass null: the DOM would print it as text */
       btn.classList.toggle('has-n', !!act);
       btn.setAttribute('aria-label', act ? 'Homes for sale: ' + HOMES.shown + ' match your filters' : 'Homes for sale');
+    }
+    var fbtn = $('filters-btn'), nset = activeKeys(FS).length;
+    if (fbtn && total) {                                         /* always on screen: the way back to the filters from any view */
+      fbtn.hidden = false;
+      fbtn.replaceChildren(h('span', { svg: FILTER_SVG }), h('span', { class: 'fb-t', text: 'Filters' }));
+      fbtn.setAttribute('aria-label', nset ? 'Edit home filters (' + nset + ' set)' : 'Filter homes');
+      fbtn.title = nset ? 'Edit home filters' : 'Filter homes';
+      var brand = fbtn.parentNode;
+      if (brand) { brand.classList.add('homes-on'); brand.classList.toggle('long-n', !!act && HOMES.shown >= 1000); }
     }
   }
   function listWords(a, conj) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' ' + (conj || 'and') + ' ' + a[a.length - 1]; }
@@ -2343,6 +2353,7 @@
     setupSuggest();
     $('panel-x').addEventListener('click', closePanel);
     $('homes-btn').addEventListener('click', function () { showHomesList(); });
+    $('filters-btn').addEventListener('click', function () { track('homes/filters-top', 'Filters button in the top bar'); showFilterEditor(); });
     $('about-btn').addEventListener('click', function () {
       var d = $('about');
       if (d.showModal) d.showModal(); else d.setAttribute('open', '');
